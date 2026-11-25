@@ -341,27 +341,25 @@ def docker_available() -> bool:
 def test_the_typescript_lead_time_job_matches_the_sql_job(tmp_path: Path):
     ts_jobs = tmp_path / "ts-jobs"
     subprocess.run([LEAD_TIME_IMAGE / "build.sh", ts_jobs], check=True, capture_output=True)
-    sql_dirs = [JOBS_DIR, LEAD_TIME_IMAGE / "reference"]
     tables = {}
-    for name, dirs in [("sql", sql_dirs), ("ts", [*sql_dirs, ts_jobs])]:
+    for name, dirs in [("sql", [JOBS_DIR]), ("ts", [JOBS_DIR, ts_jobs])]:
         snap = typed_snapshot(tmp_path / name)
         jobs = load_jobs(dirs)
         assert set(run_jobs(jobs, CLIENT, snap).values()) == {"built"}
-        lead_time = next(job for job in jobs if job.name == "lead_time_by_issue_type")
+        lead_time = next(job for job in jobs if job.name == "ticket_lead_time")
         assert lead_time.kind == ("container" if name == "ts" else "sql")
         _, found = verify_job(lead_time, CLIENT, snap, per_branch=2)
         assert [f for f in found if f.level == "error"] == [], name
-        tables[name] = [
-            duckdb.sql(f"""
-                SELECT * REPLACE (list_sort(list_distinct(_sources)) AS _sources,
-                                  cast(_fields AS VARCHAR) AS _fields)
-                FROM {snap.source(table)} WHERE {column} = 'lead_time_by_issue_type'
-                ORDER BY ALL
-            """).fetchall()
-            for table, column in [("entities", "type"), ("entity_metadata", "entity_type")]
-        ]
+        tables[name] = duckdb.sql(f"""
+            SELECT * REPLACE (list_sort(list_distinct(_sources)) AS _sources,
+                              cast(_fields AS VARCHAR) AS _fields)
+            FROM {snap.source("entity_metadata")}
+            WHERE entity_type = 'ticket' AND key IN
+                ('change_count', 'first_change_at', 'last_merged_at', 'lead_time_hours')
+            ORDER BY ALL
+        """).fetchall()
     assert tables["ts"] == tables["sql"]
-    assert len(tables["sql"][0]) == 1
+    assert tables["sql"]
 
 
 def test_build_order_treats_a_container_job_like_any_other(tmp_path: Path):

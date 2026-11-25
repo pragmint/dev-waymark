@@ -26,7 +26,7 @@ describe('pipelineChecksFor', () => {
   });
 
   it("adds a touched container's own tests", () => {
-    expect(pipelineChecksFor(['pipeline/containers/lead-time/src/leadTime.ts'])).toEqual([
+    expect(pipelineChecksFor(['pipeline/containers/lead-time/src/ticketLeadTime.ts'])).toEqual([
       pytest,
       {
         name: 'container lead-time (bun test)',

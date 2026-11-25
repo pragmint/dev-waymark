@@ -1,5 +1,5 @@
-// The container's entry point: read the inputs the runner staged, compute the entities, and write
-// them with the contract's column types. DuckDB is only the Parquet reader and writer here.
+// The container's entry point: read the inputs the runner staged, compute each ticket's lead time,
+// and write it with the contract's column types. DuckDB is only the Parquet reader and writer here.
 import {
   DuckDBConnection,
   DuckDBInstance,
@@ -9,7 +9,12 @@ import {
   structValue,
 } from '@duckdb/node-api';
 import { readJobEnv } from './contract';
-import { type LeadTimeRow, type MetadataRow, leadTimeByIssueType } from './leadTime';
+import {
+  type EntityRow,
+  type MetadataRow,
+  type TicketLeadTimeRow,
+  ticketLeadTime,
+} from './ticketLeadTime';
 
 type Row = Record<string, DuckDBValue>;
 
@@ -18,13 +23,20 @@ const OUTPUT_TABLE = `
     _row_id BIGINT,
     _sources STRUCT("table" VARCHAR, row_id VARCHAR)[],
     _fields MAP(VARCHAR, VARCHAR[]),
-    name VARCHAR,
-    created_at VARCHAR,
-    issue_type VARCHAR,
-    tickets BIGINT,
-    avg_lead_time_hours DOUBLE,
-    median_lead_time_hours DOUBLE
+    change_count BIGINT,
+    first_change_at VARCHAR,
+    last_merged_at VARCHAR,
+    lead_time_hours DOUBLE
   )`;
+
+// The times are appended as iso_utc text and written as timestamps, which the runner turns into
+// date metadata, as it does the SQL job's.
+const OUTPUT_SELECT = `
+  SELECT * REPLACE (
+    cast(first_change_at AS TIMESTAMPTZ) AS first_change_at,
+    cast(last_merged_at AS TIMESTAMPTZ) AS last_merged_at
+  )
+  FROM output`;
 
 const sqlString = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
@@ -50,13 +62,21 @@ async function readRows(con: DuckDBConnection, uri: string, columns: string[]): 
   return reader.getRowObjects();
 }
 
+function toEntity(row: Row): EntityRow {
+  return { _row_id: bigintColumn(row, '_row_id'), created_at: textOrNull(row.created_at) };
+}
+
 function toMetadata(row: Row): MetadataRow {
   return {
-    _row_id: bigintColumn(row, '_row_id'),
     entity_id: bigintOrNull(row.entity_id),
+    entity_type: textOrNull(row.entity_type),
     key: textOrNull(row.key),
     value: textOrNull(row.value),
   };
+}
+
+function isoUtcOrNull(millis: number | null): string | null {
+  return millis === null ? null : new Date(millis).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function appendNullable<T>(append: (value: T) => void, appendNull: () => void, value: T | null) {
@@ -67,7 +87,7 @@ function appendNullable<T>(append: (value: T) => void, appendNull: () => void, v
   }
 }
 
-async function writeRows(con: DuckDBConnection, rows: LeadTimeRow[], uri: string) {
+async function writeRows(con: DuckDBConnection, rows: TicketLeadTimeRow[], uri: string) {
   await con.run(OUTPUT_TABLE);
   const appender = await con.createAppender('output');
   const appendNull = () => appender.appendNull();
@@ -77,16 +97,15 @@ async function writeRows(con: DuckDBConnection, rows: LeadTimeRow[], uri: string
     appender.appendMap(
       mapValue(Object.entries(row._fields).map(([key, refs]) => ({ key, value: listValue(refs) })))
     );
-    appender.appendVarchar(row.name);
-    appender.appendVarchar(row.created_at);
-    appendNullable(value => appender.appendVarchar(value), appendNull, row.issue_type);
-    appender.appendBigInt(row.tickets);
-    appendNullable(value => appender.appendDouble(value), appendNull, row.avg_lead_time_hours);
-    appendNullable(value => appender.appendDouble(value), appendNull, row.median_lead_time_hours);
+    appender.appendBigInt(row.change_count);
+    for (const time of [row.first_change_at, row.last_merged_at]) {
+      appendNullable(value => appender.appendVarchar(value), appendNull, isoUtcOrNull(time));
+    }
+    appendNullable(value => appender.appendDouble(value), appendNull, row.lead_time_hours);
     appender.endRow();
   }
   appender.closeSync();
-  await con.run(`COPY output TO ${sqlString(uri)} (FORMAT parquet)`);
+  await con.run(`COPY (${OUTPUT_SELECT}) TO ${sqlString(uri)} (FORMAT parquet)`);
 }
 
 async function main() {
@@ -94,13 +113,14 @@ async function main() {
   const instance = await DuckDBInstance.create(':memory:');
   const con = await instance.connect();
   try {
+    const entities = await readRows(con, env.inputs.entities, ['_row_id', 'created_at']);
     const metadata = await readRows(con, env.inputs.entity_metadata, [
-      '_row_id',
       'entity_id',
+      'entity_type',
       'key',
       'value',
     ]);
-    const rows = leadTimeByIssueType(env.params.client, metadata.map(toMetadata));
+    const rows = ticketLeadTime(entities.map(toEntity), metadata.map(toMetadata));
     await writeRows(con, rows, env.output);
   } finally {
     con.closeSync();
