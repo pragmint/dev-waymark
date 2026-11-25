@@ -21,8 +21,11 @@ in `pipeline/`.
   [Everything is an entity](#everything-is-an-entity)). The shared jobs are `tickets`, `changes`,
   `ticket_change_links`, `ticket_lead_time` and `change_ticket_keys`. Lead time is each ticket's
   `lead_time_hours` metadata, which Waymark groups by issue type. Kafka also runs its own
-  `lead_time_by_issue_type` and `lead_time_by_issue_type_monthly` jobs, the client template's
-  examples.
+  `change_issue_type` job, the client template's example.
+- **Jobs write facts, never answers** ([CONTRACT.md](CONTRACT.md#what-a-job-writes)): a job makes
+  real entities or adds a value to one entity, and never groups entities into a new type. The
+  lead time rollups by issue type and by month were removed for this: they're breakdowns of
+  `lead_time_hours` in Waymark.
 - **`runner.py`** builds jobs in dependency order, refuses cycles, and runs each job seeing only the
   inputs it declares. It refuses to write a job's output that breaks the contract, and skips
   everything downstream of a failed job.
@@ -58,10 +61,9 @@ in `pipeline/`.
   - a manifest per snapshot, `snapshots/<id>.json`, listing exact files;
   - `latest.json`, moved only after the build and verify pass and never back to an older snapshot.
 - **S3 and Azure** work through configuration only. Tested on SeaweedFS and Azurite, and on
-  Cloudflare R2, where the demo snapshot is uploaded (about 10× slower than local disk).
+  Cloudflare R2 (about 10× slower than local disk).
 - **Waymark** reads exactly the files a manifest lists, so files written later can't change what a
   snapshot shows.
-- **Demo snapshot** in `pipeline/.data/demo-bucket`, plus a rehearsal copy kept as a fallback.
 
 ## Incremental loads
 
@@ -80,8 +82,8 @@ in `pipeline/`.
   filesystem and no credentials.
 - **The runner copies the inputs in** as local Parquet files, then applies the same contract
   checks, change files and verify as for SQL jobs.
-- **TypeScript example** (`containers/lead-time/`), with 14 `bun test` cases. It makes the same
-  `lead_time_by_issue_type` entities and metadata as the client template's SQL job, which a
+- **TypeScript example** (`containers/lead-time/`), with 14 `bun test` cases. It adds the same
+  lead time metadata to tickets as the shared SQL `ticket_lead_time`, lineage included, which a
   Docker test checks.
 
 ## Job registry and orchestrator
@@ -131,7 +133,7 @@ in `pipeline/`.
   base in version 1 is treated as no base.
 - **The client template** (`templates/client-app/`) is published as the
   `pragmint/dev-waymark-client-template` GitHub template repo. Its workflows stay off in the
-  template repo itself. Its two lead time jobs are also Kafka's own jobs.
+  template repo itself. Its example job, `change_issue_type`, is also Kafka's own.
 
 ## Still open
 

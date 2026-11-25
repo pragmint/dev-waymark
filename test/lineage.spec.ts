@@ -24,19 +24,15 @@ test('clicks from an entity straight to the raw Jira issue it was read from', as
   expect(record.fields.summary).toBe('Fix the thing');
 });
 
-test('expands an aggregate entity to every raw record behind it', async ({ page }) => {
-  await page.goto(`/lineage/entities/${LINEAGE_FIXTURE.leadTimeId}`);
-  // It read the tickets' and the change's metadata, and lineage names the entities themselves.
-  await expect(page.locator('[data-lineage-group="entity_metadata"]')).toHaveCount(0);
-  await expect(page.locator('[data-lineage-group="entities"] .count')).toHaveText('3 rows');
+test('expands an entity to the raw record behind it', async ({ page }) => {
+  await page.goto(`/lineage/entities/${LINEAGE_FIXTURE.changeId}`);
+  await expect(page.locator('[data-lineage-group="raw.github_pulls"] .count')).toHaveText('1 row');
 
   await page.getByRole('link', { name: 'Expand to raw' }).click();
   await expect(page.locator('h1')).toHaveText('Raw records');
-  await expect(page.locator('.lineage-hop-list li')).toHaveCount(3);
-
-  const jira = page.locator('[data-lineage-group="raw.jira_issues"] tbody tr');
-  await expect(jira).toHaveCount(2);
+  await expect(page.locator('.lineage-hop-list li')).toHaveCount(2);
   await expect(page.locator('[data-lineage-group="raw.github_pulls"] tbody tr')).toHaveCount(1);
+  await expect(page.locator('[data-lineage-group="raw.jira_issues"]')).toHaveCount(0);
 });
 
 test('returns 404 for an unknown table or row', async ({ page }) => {
@@ -45,27 +41,32 @@ test('returns 404 for an unknown table or row', async ({ page }) => {
   expect((await page.goto('/lineage/entities/not-a-number'))?.status()).toBe(404);
 });
 
-test('narrows an aggregate to the sources one field reads, down to raw', async ({ page }) => {
-  await page.goto(`/lineage/entities/${LINEAGE_FIXTURE.leadTimeId}`);
-  await page.getByRole('link', { name: 'name', exact: true }).click();
+test('traces a value another job added through the entities it read, down to raw', async ({
+  page,
+}) => {
+  const key = LINEAGE_FIXTURE.addedKey;
+  await page.goto(`/lineage/entities/${LINEAGE_FIXTURE.changeId}`);
+  await page.getByRole('link', { name: key, exact: true }).click();
 
-  // The name reads only the tickets' issue_type, not the change's number.
-  await expect(page.locator('[data-lineage-field="name"]')).toContainText(
+  // The value reads the tickets' issue_type, not anything of the change's own pull request.
+  await expect(page.locator(`[data-lineage-field="${key}"]`)).toContainText(
     'entities[type=ticket].issue_type'
   );
+  await expect(page.locator('[data-lineage-group="entity_metadata"]')).toHaveCount(0);
   const tickets = page.locator('[data-lineage-group="entities"]');
   await expect(tickets.locator('.count')).toHaveText('2 rows');
   await expect(tickets.locator('th.lineage-col--field')).toHaveText('issue_type');
   await expect(tickets.locator('td.lineage-col--field').first()).toHaveText('Task');
 
   await page.getByRole('link', { name: 'Expand this field to raw' }).click();
-  await expect(page.locator('[data-lineage-field="name"]')).toContainText(
+  await expect(page.locator(`[data-lineage-field="${key}"]`)).toContainText(
     'raw.jira_issues.fields:$.issuetype.name'
   );
   await expect(page.locator('[data-lineage-group="raw.github_pulls"]')).toHaveCount(0);
 
   // The JSON path is pulled out of the raw record as its own column.
   const jira = page.locator('[data-lineage-group="raw.jira_issues"]');
+  await expect(jira.locator('tbody tr')).toHaveCount(2);
   await expect(jira.locator('th.lineage-col--field')).toHaveText('fields:$.issuetype.name');
   await expect(jira.locator('td.lineage-col--field').first()).toHaveText('Task');
 });

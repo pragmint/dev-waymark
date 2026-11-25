@@ -18,7 +18,7 @@ A job returns these, and the runner carries them onto every entity and metadata 
 | `_fields`  | `MAP(VARCHAR, VARCHAR[])`                       | The input columns each value is built from. |
 
 - **`_row_id` comes from business keys**, never from load order, so the same ticket or the same
-  "P1 / Platform" aggregate keeps its ID from one run to the next. Use `stable_id(kind, key)`: an
+  pull request keeps its ID from one run to the next. Use `stable_id(kind, key)`: an
   md5-based 53-bit integer, so it survives a JavaScript number and does not change between DuckDB
   versions. Two keys of the same kind could in principle hash to the same ID; if they do, the
   repeated-`_row_id` check fails the job rather than writing merged rows.
@@ -29,8 +29,8 @@ A job returns these, and the runner carries them onto every entity and metadata 
   the entity, `source_ref('entities', entity_id)`, and so also reads `entities[type=x]` for it.
   Lineage then always names something Waymark shows: a ticket or a pull request, not one of its
   metadata rows. Following entries hop by hop reaches raw data. Repeated
-  entries are allowed, and tracing reads each one once. There is no limit on entries: an aggregate
-  lists every input row it summarizes, so its `_sources` grows with its input.
+  entries are allowed, and tracing reads each one once. There is no limit on entries: a row that
+  summarizes several input rows, as a ticket's lead time does its pull requests, lists every one.
 - **Raw tables are the root.** They are what dlt writes, named `raw.<table>`, and have no
   `_sources`. A raw row is identified by its `_dlt_id`.
 - **Only derived IDs are stable across runs.** dlt assigns a new `_dlt_id` on every load, so an
@@ -86,6 +86,21 @@ SQL jobs run in DuckDB with these helpers:
 
 ## What a job writes
 
+**A job writes facts, never answers.** The pipeline decides what is true about each thing; Waymark
+decides how many or how much, sliced which way. So a job either:
+
+- **makes a real entity**: something a person could point at, such as a ticket, a pull request or
+  the link between them; or
+- **adds a fact to one entity**: a value that belongs to that one thing, such as a ticket's lead
+  time. It may take a join or an aggregate over related rows to work out, as a ticket's lead time
+  does over its pull requests.
+
+A job never groups entities into a new type, such as lead time per issue type or per month. That
+is a question, and Waymark's filters and visualizations answer it over any date range, filter and
+breakdown, with drill-down to the entities behind every number; an entity made of a group answers
+only the one question it was built for. If Waymark can't ask a question yet, that's a gap to
+close in Waymark, not a job to write.
+
 Every job's `job.toml` sets exactly one of these:
 
 - **`entity_type = "x"`: each row is a new entity of type `x`.** The row names it: a text `name`,
@@ -127,11 +142,16 @@ A job that needs real code, with its own unit tests, is a container image instea
 folder holds only `job.toml`:
 
 ```toml
-description = "Lead time by issue type, from each ticket's metadata."
+description = "Each linked ticket's changes and lead time."
 kind = "container"
 image = "ghcr.io/acme/lead-time@sha256:<64 hex digits>"
-inputs = ["entity_metadata[entity_type=ticket]"]
-entity_type = "lead_time_by_issue_type"
+inputs = [
+  "entities[type=ticket_change_link]",
+  "entity_metadata[entity_type=ticket_change_link]",
+  "entities[type=change]",
+  "entity_metadata[entity_type=change]",
+]
+adds_to = "ticket"
 ```
 
 - **The image is pinned by digest**, `<repository>@sha256:<digest>`, or by a local image id
@@ -167,8 +187,8 @@ entity_type = "lead_time_by_issue_type"
   replay runs the whole container, so a container job takes longer to verify (about 0.35 s per
   run with Docker on a laptop); outputs are reused when a lookup's inputs are ones it already ran.
 
-`containers/lead-time/` is an example: a TypeScript job, tested with `bun test`, that writes the
-same entities as the SQL job in `containers/lead-time/reference/lead_time_by_issue_type`.
+`containers/lead-time/` is an example: a TypeScript job, tested with `bun test`, that adds the
+same lead time metadata to tickets as the shared SQL job `jobs/ticket_lead_time`.
 
 ## Column lineage
 

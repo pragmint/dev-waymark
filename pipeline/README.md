@@ -69,8 +69,7 @@ tickets: 100 rows (no base to compare)
 ticket_change_links: 0 rows (no base to compare)
 change_ticket_keys: 0 rows (no base to compare)
 ticket_lead_time: 0 rows (no base to compare)
-lead_time_by_issue_type: 0 rows (no base to compare)
-lead_time_by_issue_type_monthly: 0 rows (no base to compare)
+change_issue_type: 0 rows (no base to compare)
 changes: 2 entities checked in 1.4s, ok
 tickets: 5 entities checked in 3.5s, ok
 ...
@@ -104,56 +103,60 @@ raw records; a metadata value is followed through its entity.
 **4. Add a job.** A job is a folder holding `job.toml` and `query.sql`
 ([CONTRACT.md](CONTRACT.md#jobs) has the rules). Every job writes entities: `entity_type` makes
 a new type of them, one per row, and `adds_to` adds metadata to an existing type's entities. Try
-one in a scratch folder, which makes an entity per status group:
+one in a scratch folder, which adds to each resolved ticket the days it took to resolve:
 
 ```sh
-mkdir -p /tmp/my-jobs/tickets_by_status_group
-cat > /tmp/my-jobs/tickets_by_status_group/job.toml <<'EOF'
-description = "How many tickets are in each status group."
+mkdir -p /tmp/my-jobs/ticket_days_to_resolve
+cat > /tmp/my-jobs/ticket_days_to_resolve/job.toml <<'EOF'
+description = "Each resolved ticket's days from opening to resolution."
 inputs = ["entities[type=ticket]", "entity_metadata[entity_type=ticket]"]
-entity_type = "status_group"
+adds_to = "ticket"
 EOF
-cat > /tmp/my-jobs/tickets_by_status_group/query.sql <<'EOF'
+cat > /tmp/my-jobs/ticket_days_to_resolve/query.sql <<'EOF'
 select
-  stable_id('tickets_by_status_group', value) as _row_id,
-  list(source_ref('entities', entity_id) order by entity_id) as _sources,
+  tickets._row_id,
+  [source_ref('entities', tickets._row_id)] as _sources,
   map {
-    'name': ['entities.status_group'],
-    'created_at': ['entities.created_at'],
-    'tickets': ['entities._row_id']
+    'days_to_resolve': ['entities.created_at', 'entities.resolved_at']
   } as _fields,
-  value as name,
-  min(created_at) as created_at,
-  count(*) as tickets
-from entity_metadata
-where key = 'status_group'
-group by value
-order by value
+  round(
+    date_diff('hour', try_cast(tickets.created_at as timestamptz), try_cast(value as timestamptz))
+      / 24.0,
+    1
+  ) as days_to_resolve
+from entities as tickets
+inner join entity_metadata as resolved
+  on resolved.entity_id = tickets._row_id and resolved.key = 'resolved_at'
+order by _row_id
 EOF
 uv run python runner.py \
   --client clients/apache-kafka.toml --bucket-url $BUCKET --run-id <run_id> \
   --job-dir /tmp/my-jobs
 ```
 
-Each row needs a text `name` and an `iso_utc` `created_at`, and its other columns become the
-entity's metadata. It lists the tickets it counts in `_sources`, and in `_fields` the columns each
-value reads: the name reads each ticket's `status_group` value, named `entities.status_group` as if
-it were a column of the ticket, and `tickets` counts tickets, so it names their identity. It reads
-the tickets' metadata but cites the tickets, so it reads `entities[type=ticket]` too. A job names
-the types it reads and runs after the jobs that write them. The runner checks
-the output against the contract and writes it as the job's part of both tables. To keep a job,
-move its folder into `clients/<client>/jobs/`, or into `jobs/` for every client.
+Each row adds its columns as metadata to the ticket whose id is its `_row_id`. It cites that
+ticket in `_sources`, and in `_fields` the columns each value reads: `days_to_resolve` reads the
+ticket's own `created_at` and its `resolved_at` value, named `entities.resolved_at` as if it were
+a column of the ticket. It reads the tickets' metadata but cites the tickets, so it reads
+`entities[type=ticket]` too. A job names the types it reads and runs after the jobs that write
+them. The runner checks the output against the contract and writes it as the job's part of both
+tables. To keep a job, move its folder into `clients/<client>/jobs/`, or into `jobs/` for every
+client.
 
-**5. See verify catch a mistake.** Add `max(length(value)) as name_length` to the select and
+A job adds facts like this one; it doesn't count or average tickets by status, issue type or
+month. Waymark does that over any date range and filter (see
+[CONTRACT.md](CONTRACT.md#what-a-job-writes)).
+
+**5. See verify catch a mistake.** Add `length(tickets.name) as name_length` to the select and
 declare it as reading nothing, `'name_length': []`. Build again with `--no-publish`. The runner
 exits 1:
 
 ```
-tickets_by_status_group: 1 entities checked in 0.2s, 1 errors
-  error   undeclared name_length: changes with entities.status_group  (1 rows, ...)
+ticket_days_to_resolve: 2 entities checked in 1.3s, 1 errors
+  error   undeclared name_length: changes with entities.name  (2 rows, ...)
 ```
 
-Verify re-ran the job with the tickets' `status_group` values changed, saw `name_length` change,
+Verify re-ran the job with the tickets' names changed, saw `name_length` change,
 and found no reference to them in `_fields`.
 
 **6. View it in Waymark.** From the repo root, then open an entity and follow its lineage links.
@@ -412,12 +415,12 @@ so every job is reused.
 To change a job, promote a new version. `promote` builds the last extract with that version swapped
 in, reusing every job it doesn't affect, and verifies it. It moves `active` only if that passed,
 and the next `run` publishes it. The job from quick start step 5 still fails verify, so promoting
-it is refused; declare `'name_length': ['entities.status_group']` and promote it again:
+it is refused; declare `'name_length': ['entities.name']` and promote it again:
 
 ```sh
 uv run python orchestrate.py --client clients/apache-kafka.toml \
   --bucket-url "$BUCKET" --shared-url "$SHARED" \
-  promote tickets_by_status_group /tmp/my-jobs/tickets_by_status_group --run-id <run_id>
+  promote ticket_days_to_resolve /tmp/my-jobs/ticket_days_to_resolve --run-id <run_id>
 ```
 
 A job folder in place of a version is pushed to the client's registry first (`--shared` pushes and
@@ -436,10 +439,9 @@ A job can be a container image in place of a query, for logic that needs real co
 runs it with `docker` (or the command in `WAYMARK_DOCKER`), with no network. Its output gets the
 same checks and verification as a SQL job's.
 
-`containers/lead-time/` is a TypeScript example. It makes a `lead_time_by_issue_type` entity per
-issue type, with the average and median of its tickets' `lead_time_hours`, and writes the same
-entities and metadata, with the same `_sources` and `_fields`, as the SQL job in
-`containers/lead-time/reference/`, which is the client template's job of that name:
+`containers/lead-time/` is a TypeScript example. It adds each linked ticket's `change_count`,
+`first_change_at`, `last_merged_at` and `lead_time_hours`, and writes the same metadata, with the
+same `_sources` and `_fields`, as the shared SQL job `jobs/ticket_lead_time`:
 
 ```sh
 cd containers/lead-time && bun install && bun test && cd ../..
@@ -452,7 +454,7 @@ uv run python runner.py \
 ```
 
 `--job-dir` adds a folder of jobs after the client's, replacing theirs by name; here it replaces
-Kafka's SQL `lead_time_by_issue_type`. `verify.py` takes the same `--job-dir`, so it checks the job the
+the shared SQL `ticket_lead_time`. `verify.py` takes the same `--job-dir`, so it checks the job the
 snapshot was built with.
 
 ## S3 and Azure

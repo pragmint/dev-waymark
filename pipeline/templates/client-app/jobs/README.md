@@ -5,23 +5,23 @@ One folder per job, each a `job.toml` and a `query.sql` that follow the pipeline
 here runs on top of the shared jobs, and replaces a shared job of the same name.
 
 Every job writes entities: `entity_type` in its `job.toml` makes each of its rows an entity of
-that type, and `adds_to` adds each row's columns as metadata to an existing type's entities. The
-rules are in the pipeline's
+that type, and `adds_to` adds each row's columns as metadata to an existing type's entities.
+
+A job adds facts: it makes entities a person could point at, or adds a value to one entity. It
+never groups entities into a new type, such as lead time per issue type or per month: Waymark's
+filters and visualizations answer those over any date range, filter and breakdown, with
+drill-down to the tickets behind each number. The rule is in
 [CONTRACT.md](https://github.com/pragmint/dev-waymark/blob/main/pipeline/CONTRACT.md#what-a-job-writes).
 
-Two examples, each reading only tickets and their metadata (`entities[type=ticket]` and
-`entity_metadata[entity_type=ticket]`):
+One example:
 
-- **`lead_time_by_issue_type`**: an entity per issue type, listed under `lead_time_by_issue_type`
-  in the type dropdown and named for its issue type, with how many tickets have a merged pull
-  request and their average and median lead time as metadata. An entity needs a date, so each is
-  dated by its issue type's most recent merge, which is all the date range filters on. To see
-  lead time over any range, chart the tickets' own `lead_time_hours` instead.
-- **`lead_time_by_issue_type_monthly`**: the same, per issue type and month of the last merge
-  (in UTC), named like `Bug 2024-05` and dated the first of its month so the date range applies.
-  Its `year` and `month` are numbers, to filter on or chart by.
+- **`change_issue_type`**: adds `ticket_issue_type` to each pull request that mentions a ticket
+  with an issue type: that issue type when all its tickets share one, otherwise `Mixed`. Waymark
+  can then slice pull requests by issue type, which it can't do itself since it doesn't join
+  pull requests to tickets. How a pull request with tickets of several types counts is this
+  client's rule to change.
 
-Delete either if this client doesn't want it.
+Delete it if this client doesn't want it.
 
 Changes go through pull requests, and the `jobs` workflow does the rest:
 
@@ -36,7 +36,7 @@ To try a job locally first, from a checkout of `pragmint/dev-waymark`, in `pipel
 ```sh
 uv run python orchestrate.py --client <this repo>/clients/<client>.toml \
   --bucket-url "$BUCKET_URL" --shared-url "$SHARED_URL" \
-  preview lead_time_by_issue_type <this repo>/jobs/lead_time_by_issue_type
+  preview change_issue_type <this repo>/jobs/change_issue_type
 ```
 
 Deleting a folder doesn't stop the job: the registry can't retire a job yet, so the workflow warns

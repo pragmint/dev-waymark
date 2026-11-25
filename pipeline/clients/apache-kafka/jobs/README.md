@@ -3,12 +3,9 @@
 Jobs only this client runs go here, one folder each, as in [`../../../jobs/`](../../../jobs/). A job
 here replaces a shared job of the same name.
 
-- **`lead_time_by_issue_type`**: an entity per issue type, with how many tickets have a merged pull
-  request and their average and median `lead_time_hours`, dated by the issue type's most recent
-  merge.
-- **`lead_time_by_issue_type_monthly`**: the same per issue type and month of the last merge (UTC),
-  dated the first of its month so the date range applies.
+- **`change_issue_type`**: adds `ticket_issue_type` to each pull request that mentions a ticket
+  with an issue type: that issue type when all its tickets share one, otherwise `Mixed`.
 
-Both read the `lead_time_hours` and `last_merged_at` that the shared `ticket_lead_time` job adds to
-each ticket. They are the same as the client template's examples in
-[`../../../templates/client-app/jobs/`](../../../templates/client-app/jobs/).
+It is the same as the client template's example in
+[`../../../templates/client-app/jobs/`](../../../templates/client-app/jobs/). Lead time by issue
+type, or by month, is a breakdown of the tickets' `lead_time_hours` in Waymark, not a job.

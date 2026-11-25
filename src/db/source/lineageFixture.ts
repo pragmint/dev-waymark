@@ -5,13 +5,15 @@ import { join } from 'node:path';
 // A tiny published pipeline snapshot, laid out as pipeline/snapshot.py describes, for tests.
 // Every job writes its part of the two entity tables; nothing else but raw data is a table:
 //
-//   tickets ── raw.jira_issues          entities 101, 102 and their metadata 1, 2
-//   changes ── raw.github_pulls         entity 201 and its metadata 3
-//   lead_time_by_issue_type ── entities 101, 102, 201  entity 9001 and its metadata 4, 5, 6
+//   tickets ── raw.jira_issues                 entities 101, 102 and their metadata 1, 2
+//   changes ── raw.github_pulls                entity 201 and its metadata 3
+//   change_issue_type ── entities 101, 102     metadata 4, added to entity 201
 //
-// The lead time reads the tickets' issue_type and the change's number, which are metadata, but
-// cites the entities they belong to and names them `entities[type=ticket].issue_type` and
-// `entities[type=change].number`.
+// change_issue_type adds a value to an entity another job made: the change's ticket_issue_type,
+// read from the issue_type metadata of the tickets it mentions. It cites the tickets, never their
+// metadata rows, and names what it read `entities[type=ticket].issue_type`. So the value's lineage
+// runs through the tickets to raw Jira, while its entity's own runs to raw GitHub. (The pipeline's
+// job of that name also cites the links between them; the fixture has none.)
 //
 // One dlt id holds `+` and `/`, as real ones can, so URL encoding is exercised. An older run's
 // raw files and an older snapshot's parts sit beside it, as they would in a bucket; only what the
@@ -20,13 +22,15 @@ import { join } from 'node:path';
 export const LINEAGE_FIXTURE = {
   snapshotId: 's2',
   staleTicketKey: 'STALE-1',
-  leadTimeId: '9001',
   ticketIds: ['101', '102'],
   changeId: '201',
-  /** The tickets' issue_type metadata rows, which hold what the lead time's name reads. */
+  /** The tickets' issue_type metadata rows, which hold what the added value reads. */
   issueTypeIds: ['1', '2'],
-  /** The change's number metadata row, which holds what the lead time's average reads. */
+  /** The change's own number metadata row. */
   changeNumberId: '3',
+  /** The key another job added to the change, and the metadata row holding its value. */
+  addedKey: 'ticket_issue_type',
+  addedValueId: '4',
   jiraDltIds: ['jira/a+1', 'jira-b'],
   jiraKeys: ['DEMO-1', 'DEMO-2'],
   pullDltId: 'pull-1',
@@ -37,7 +41,7 @@ const RUN = 'r2';
 const SNAPSHOT = 's2';
 const RAW_TABLES = ['jira_issues', 'github_pulls'];
 const ENTITY_TABLES = ['entities', 'entity_metadata'];
-const JOBS = ['tickets', 'changes', 'lead_time_by_issue_type'];
+const JOBS = ['tickets', 'changes', 'change_issue_type'];
 
 type Fields = Record<string, string[]>;
 
@@ -76,13 +80,8 @@ type Metadata = {
   valueType: string;
   refs: string[];
 };
+/** A job's part; one that only adds to another job's entities has none of its own. */
 type Part = { type: string; nameRefs: string[]; entities: Entity[]; metadata: Metadata[] };
-
-const LEAD_TIME_SOURCES: Array<[string, string]> = [
-  ['entities', '101'],
-  ['entities', '102'],
-  ['entities', '201'],
-];
 
 // Each job's part of the two entity tables, as runner.py writes them.
 const PARTS: Record<string, Part> = {
@@ -136,25 +135,24 @@ const PARTS: Record<string, Part> = {
       },
     ],
   },
-  lead_time_by_issue_type: {
-    type: 'lead_time_by_issue_type',
-    nameRefs: ['entities[type=ticket].issue_type'],
-    entities: [
-      { id: 9001, sources: LEAD_TIME_SOURCES, name: 'Task', createdAt: '2026-01-03T00:00:00Z' },
-    ],
+  change_issue_type: {
+    type: 'change',
+    nameRefs: [],
+    entities: [],
     metadata: [
-      ['issue_type', 'Task', 'string', ['entities[type=ticket].issue_type']],
-      ['tickets', '2', 'number', ['entities[type=ticket]._row_id']],
-      ['avg_lead_time_hours', '12.5', 'number', ['entities[type=change].number']],
-    ].map(([key, value, valueType, refs], i) => ({
-      id: 4 + i,
-      entityId: 9001,
-      sources: LEAD_TIME_SOURCES,
-      key: key as string,
-      value: value as string,
-      valueType: valueType as string,
-      refs: refs as string[],
-    })),
+      {
+        id: 4,
+        entityId: 201,
+        sources: [
+          ['entities', '101'],
+          ['entities', '102'],
+        ],
+        key: 'ticket_issue_type',
+        value: 'Task',
+        valueType: 'string',
+        refs: ['entities[type=ticket].issue_type'],
+      },
+    ],
   },
 };
 
@@ -180,6 +178,11 @@ function copyTo(root: string, key: string, rows: Fields[]): string {
   return `TO '${root}/${key}' (FORMAT parquet, KV_METADATA {waymark_columns: '${map}'})`;
 }
 
+/** Each entity's date, which its metadata rows carry whichever job wrote them. */
+const ENTITY_DATES = new Map(
+  Object.values(PARTS).flatMap(part => part.entities.map(e => [e.id, e.createdAt]))
+);
+
 function partStatements(root: string, job: string, part: Part): string[] {
   const entities = part.entities.map(
     e =>
@@ -187,21 +190,22 @@ function partStatements(root: string, job: string, part: Part): string[] {
       ` ${e.id}::BIGINT, '${e.name}', '${part.type}', '${e.createdAt}')`
   );
   const metadata = part.metadata.map(m => {
-    const createdAt = part.entities.find(e => e.id === m.entityId)?.createdAt ?? '';
+    const createdAt = ENTITY_DATES.get(m.entityId) ?? '';
     return (
       `(${m.id}::BIGINT, ${sourcesSql(m.sources)}, ${fieldsSql(metadataFields(m.refs))},` +
       ` ${m.id}::BIGINT, ${m.entityId}::BIGINT, '${part.type}', '${m.key}', '${m.value}',` +
       ` '${m.valueType}', '${createdAt}', '${createdAt}')`
     );
   });
-  return [
-    `COPY (SELECT * FROM (VALUES ${entities.join(', ')})
+  const entityPart = `COPY (SELECT * FROM (VALUES ${entities.join(', ')})
        AS t(_row_id, _sources, _fields, id, name, type, created_at))
      ${copyTo(
        root,
        partKey('entities', job),
        part.entities.map(() => entityFields(part.nameRefs))
-     )}`,
+     )}`;
+  return [
+    ...(entities.length > 0 ? [entityPart] : []),
     `COPY (SELECT * FROM (VALUES ${metadata.join(', ')})
        AS t(_row_id, _sources, _fields, id, entity_id, entity_type, key, value, value_type,
             created_at, updated_at))
@@ -240,7 +244,9 @@ function manifest(): object {
   const tables: Record<string, { files: string[]; parts?: Record<string, string> }> = {};
   for (const table of RAW_TABLES) tables[`raw.${table}`] = { files: [rawKey(table)] };
   for (const table of ENTITY_TABLES) {
-    const parts = Object.fromEntries(JOBS.map(job => [job, partKey(table, job)]));
+    // A job writes an entities part only if it makes entities.
+    const writers = JOBS.filter(job => table !== 'entities' || PARTS[job]?.entities.length);
+    const parts = Object.fromEntries(writers.map(job => [job, partKey(table, job)]));
     tables[table] = { files: Object.values(parts), parts };
   }
   return { version: 2, snapshot: SNAPSHOT, extract: RUN, tables };

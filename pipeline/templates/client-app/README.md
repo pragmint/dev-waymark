@@ -17,7 +17,7 @@ follow later changes to the template.
 ```
 clients/<client>.toml                   sources and mappings
 sources/<source>.py                     what each extract fetches (GitHub and Jira to start)
-jobs/<job>/                             the client's own jobs (a lead time example)
+jobs/<job>/                             the client's own jobs (one example)
 .waymark-ref                            the pipeline commit this client runs
 .github/workflows/pipeline.yml          the schedule and the run
 .github/workflows/jobs.yml              previews a changed job on a PR, promotes it on merge

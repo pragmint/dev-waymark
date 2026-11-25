@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { traceEntityValue, traceField, walkField } from '../domain/columnLineage';
+import { traceEntityValue, walkField } from '../domain/columnLineage';
 import { expandToRaw } from '../domain/lineage';
 import { createLineageRepository } from './lineageRepository';
 import type { LineageRepository } from './lineageRepository';
@@ -38,7 +38,7 @@ describe('lineage over a pipeline run', () => {
     const types = await adapter.query<{ type: string }>(
       'SELECT DISTINCT type FROM entities ORDER BY type'
     );
-    expect(types.map(row => row.type)).toEqual(['change', 'lead_time_by_issue_type', 'ticket']);
+    expect(types.map(row => row.type)).toEqual(['change', 'ticket']);
   });
 
   it('leaves the contract columns out of the views entity queries read', async () => {
@@ -54,11 +54,12 @@ describe('lineage over a pipeline run', () => {
     }
   });
 
-  it('gets a derived row with its sources', async () => {
-    const row = await repo.getRow('entities', LINEAGE_FIXTURE.leadTimeId);
-    expect(row?.rowId).toBe(LINEAGE_FIXTURE.leadTimeId);
-    expect(row?.values.name).toBe('Task');
-    expect(row?.values._sources).toHaveLength(3);
+  it('gets a value another job added, with its own sources', async () => {
+    const row = await repo.getRow('entity_metadata', LINEAGE_FIXTURE.addedValueId);
+    expect(row?.values).toMatchObject({ key: LINEAGE_FIXTURE.addedKey, value: 'Task' });
+    expect(row?.values._sources).toHaveLength(2);
+    const change = await repo.getRow('entities', LINEAGE_FIXTURE.changeId);
+    expect(change?.values[LINEAGE_FIXTURE.addedKey]).toBe('Task');
   });
 
   it('gets an entity with its metadata values, under their keys', async () => {
@@ -79,12 +80,12 @@ describe('lineage over a pipeline run', () => {
   });
 
   it('groups a row’s parents by table', async () => {
-    const row = await repo.getRow('entities', LINEAGE_FIXTURE.leadTimeId);
+    const row = await repo.getRow('entity_metadata', LINEAGE_FIXTURE.addedValueId);
     const sources = row?.values._sources as Array<{ table: string; row_id: string }>;
     const parents = await repo.getParents(sources, 1);
-    // Entities, never their metadata rows, though the lead time reads only their metadata.
+    // Entities, never their metadata rows, though the value reads only their metadata.
     expect(parents.map(p => [p.table, p.total, p.rows.map(r => r.rowId)])).toEqual([
-      ['entities', 3, ['101']],
+      ['entities', 2, ['101']],
     ]);
     expect(parents.every(p => p.available && !p.isRaw)).toBe(true);
   });
@@ -104,16 +105,13 @@ describe('lineage over a pipeline run', () => {
     expect(String(preview[0]?.values.fields)).toBe(String(full?.values.fields).slice(0, 161));
   });
 
-  it('expands a derived row to its raw records', async () => {
+  it('expands an added value to its raw records', async () => {
     const { hops, leaves } = await expandToRaw(
-      { entities: [LINEAGE_FIXTURE.leadTimeId] },
+      { entity_metadata: [LINEAGE_FIXTURE.addedValueId] },
       repo.getSources
     );
     expect(hops).toHaveLength(3);
-    expect(leaves).toEqual({
-      'raw.github_pulls': [LINEAGE_FIXTURE.pullDltId],
-      'raw.jira_issues': [...LINEAGE_FIXTURE.jiraDltIds].sort(),
-    });
+    expect(leaves).toEqual({ 'raw.jira_issues': [...LINEAGE_FIXTURE.jiraDltIds].sort() });
   });
 });
 
@@ -135,7 +133,6 @@ describe('column lineage over a pipeline run', () => {
 
   it('reads each table’s column map as the union of its parts’ Parquet metadata', () => {
     expect(repo.columnMaps().entities?.name).toEqual([
-      'entities[type=ticket].issue_type',
       'raw.github_pulls.number',
       'raw.github_pulls.repo',
       'raw.jira_issues.key',
@@ -147,8 +144,12 @@ describe('column lineage over a pipeline run', () => {
     const fields = await repo.rowFields('entity_metadata', [
       ...LINEAGE_FIXTURE.issueTypeIds,
       LINEAGE_FIXTURE.changeNumberId,
+      LINEAGE_FIXTURE.addedValueId,
     ]);
     expect(fields[LINEAGE_FIXTURE.changeNumberId]?.value).toEqual(['raw.github_pulls.number']);
+    expect(fields[LINEAGE_FIXTURE.addedValueId]?.value).toEqual([
+      'entities[type=ticket].issue_type',
+    ]);
     expect(fields[LINEAGE_FIXTURE.issueTypeIds[0]]?.value).toEqual([
       'raw.jira_issues.fields:$.issuetype.name',
     ]);
@@ -175,19 +176,19 @@ describe('column lineage over a pipeline run', () => {
     expect(group?.rows[0]?.values.number).toBe('7');
   });
 
-  it('traces a field through entities to raw, never through a metadata row', async () => {
-    const row = await repo.getRow('entities', LINEAGE_FIXTURE.leadTimeId);
-    const trace = row && traceField(repo.columnMaps(), 'entities', 'name', row.values);
+  it('traces an added value through the entities it read to raw, never a metadata row', async () => {
+    const trace = await traceEntityValue(LINEAGE_FIXTURE.changeId, LINEAGE_FIXTURE.addedKey, repo);
     if (!trace) throw new Error('expected a trace');
     const walk = await walkField(
       'entities',
-      LINEAGE_FIXTURE.leadTimeId,
+      LINEAGE_FIXTURE.changeId,
       trace,
       repo.columnMaps(),
       repo
     );
+    // Not the change's own raw pull request: the value was read from the tickets.
     expect(walk.hops).toEqual([
-      { entities: [LINEAGE_FIXTURE.leadTimeId] },
+      { entities: [LINEAGE_FIXTURE.changeId] },
       { entities: [...LINEAGE_FIXTURE.ticketIds] },
       { 'raw.jira_issues': [...LINEAGE_FIXTURE.jiraDltIds].sort() },
     ]);
