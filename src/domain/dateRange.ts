@@ -1,12 +1,10 @@
-import { z } from 'zod';
+import { DateRangePeriodSchema } from '../schemas/dateRangePeriod';
+import type { DateRangePeriod } from '../schemas/dateRangePeriod';
 import { makeLeaf } from '../schemas/filterTree';
 import type { FilterNode } from '../schemas/filterTree';
 import type { VisualizationConfig } from '../schemas/visualization';
 
-// ── Schema + types ────────────────────────────────────────────────────────────
-
-export const DateRangePeriodSchema = z.enum(['all', 'week', 'month', 'quarter', 'year', 'custom']);
-export type DateRangePeriod = z.infer<typeof DateRangePeriodSchema>;
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 export type DateRange = {
   period: DateRangePeriod;

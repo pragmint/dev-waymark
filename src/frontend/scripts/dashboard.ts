@@ -1,3 +1,4 @@
+import type { DateRangePeriod } from '../../schemas/dateRangePeriod';
 // Chart.js is loaded from CDN as a global before this script runs.
 declare const Chart: {
   new (canvas: HTMLCanvasElement, config: object): ChartInstance;
@@ -46,8 +47,6 @@ interface ChartConfig {
   data: unknown;
   options?: ChartOptions;
 }
-
-type DateRangePeriod = 'all' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
 
 interface DateRangeState {
   period: DateRangePeriod;
