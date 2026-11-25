@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Run from the repo root, whatever directory the session is in.
+cd "$(dirname "$0")/../.." || exit 1
+
 # Skip if planning/analysis mode is active
 if [ -f ".no-hooks" ]; then
   exit 0
