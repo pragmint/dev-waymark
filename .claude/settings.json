@@ -12,7 +12,9 @@
       "Bash(tree *)",
       "Bash(head *)",
       "Bash(cat *)",
-      "Bash(echo *)"
+      "Bash(echo *)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)"
     ],
     "deny": ["Read(dist)"]
   },
@@ -34,12 +36,12 @@
           },
           {
             "type": "agent",
-            "prompt": "You are running a completion gate.\n\nBefore doing anything, run two quick checks:\n1. Run `git status --short` and look for any .ts or .tsx files in the output. If none appear, return {\"ok\": true} immediately — no TypeScript files changed.\n2. Run `ls .no-hooks 2>/dev/null` — if the file exists, return {\"ok\": true} immediately.\n\nOtherwise, as bun-tester: ensure meaningful unit tests exist for changed pure logic; run bun test.\n\nBlock completion if anything fails. Return JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"...\"}.\n\nContext: $ARGUMENTS",
+            "prompt": "You are running a completion gate.\n\nBefore doing anything, run two quick checks:\n1. Run `git status --short` and look for any .ts or .tsx files in the output. If none appear, return {\"ok\": true} immediately — no TypeScript files changed.\n2. Use Glob to check whether a `.no-hooks` file exists at the repo root. If it does, return {\"ok\": true} immediately.\n\nOtherwise, as bun-tester: ensure meaningful unit tests exist for changed pure logic. Use `git diff` and `git status --short` to find the changed and new .ts/.tsx files, and Read or Glob to check each has a sibling `*.test.ts` covering its pure logic. Do not run `bun test`: the `scripts/claude_hooks/test.sh` and `coverage.sh` command hooks already run the suite and block on failures.\n\nIf a tool call is denied by permissions, do not block for that reason alone: judge from what you could read, and block only for a problem you actually found.\n\nBlock completion if anything fails. Return JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"...\"}.\n\nContext: $ARGUMENTS",
             "timeout": 120
           },
           {
             "type": "agent",
-            "prompt": "You are running a completion gate.\n\nBefore doing anything, run two quick checks:\n1. Run `git status --short` and look for any .ts or .tsx files in the output. If none appear, return {\"ok\": true} immediately — no TypeScript files changed.\n2. Run `ls .no-hooks 2>/dev/null` — if the file exists, return {\"ok\": true} immediately.\n\nOtherwise, as code-standardizer: verify naming/structure/locality conventions; ensure changes match sibling patterns.\n\nBlock completion if anything fails. Return JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"...\"}.\n\nContext: $ARGUMENTS",
+            "prompt": "You are running a completion gate.\n\nBefore doing anything, run two quick checks:\n1. Run `git status --short` and look for any .ts or .tsx files in the output. If none appear, return {\"ok\": true} immediately — no TypeScript files changed.\n2. Use Glob to check whether a `.no-hooks` file exists at the repo root. If it does, return {\"ok\": true} immediately.\n\nOtherwise, as code-standardizer: verify naming/structure/locality conventions; ensure changes match sibling patterns. Use `git diff` and `git status --short` to find the changes.\n\nIf a tool call is denied by permissions, do not block for that reason alone: judge from what you could read, and block only for a problem you actually found.\n\nBlock completion if anything fails. Return JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"...\"}.\n\nContext: $ARGUMENTS",
             "timeout": 120
           }
         ]
