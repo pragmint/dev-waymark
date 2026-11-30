@@ -66,6 +66,10 @@ uv run python runner.py \
 ```
 changes: 100 rows (no base to compare)
 tickets: 100 rows (no base to compare)
+ticket_status_changes: 106 rows (no base to compare)
+change_reviews: 10 rows (no base to compare)
+ticket_cycle_time: 53 rows (no base to compare)
+change_review_activity: 4 rows (no base to compare)
 ticket_change_links: 0 rows (no base to compare)
 change_ticket_keys: 0 rows (no base to compare)
 ticket_lead_time: 0 rows (no base to compare)

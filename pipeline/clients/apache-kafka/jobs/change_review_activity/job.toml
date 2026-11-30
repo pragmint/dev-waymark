@@ -1,0 +1,7 @@
+description = "Each reviewed pull request's reviews: how many and by how many reviewers, when the first came and the first approval, how many asked for changes, and the hours from opening to the first review, added to the change as metadata."
+inputs = [
+  "entities[type=change_review]",
+  "entity_metadata[entity_type=change_review]",
+  "entities[type=change]",
+]
+adds_to = "change"

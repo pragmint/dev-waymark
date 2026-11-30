@@ -1,0 +1,10 @@
+description = "One link per ticket in a sprint, from each sprint's latest fetch of its issues, with whether the ticket was resolved during the sprint."
+inputs = [
+  "raw.jira_sprint_issues",
+  "raw.jira_sprints",
+  "entities[type=sprint]",
+  "entity_metadata[entity_type=sprint]",
+  "entities[type=ticket]",
+  "entity_metadata[entity_type=ticket]",
+]
+entity_type = "ticket_sprint_link"

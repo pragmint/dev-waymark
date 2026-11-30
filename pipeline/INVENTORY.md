@@ -20,8 +20,10 @@ in `pipeline/`.
   own jobs replace them by name. Every job writes entities (see
   [Everything is an entity](#everything-is-an-entity)). The shared jobs are `tickets`, `changes`,
   `ticket_change_links`, `ticket_lead_time` and `change_ticket_keys`. Lead time is each ticket's
-  `lead_time_hours` metadata, which Waymark groups by issue type. Kafka also runs its own
-  `change_issue_type` job, the client template's example.
+  `lead_time_hours` metadata, which Waymark groups by issue type. Kafka also runs the client
+  template's example jobs as its own: `change_issue_type`, status changes and each ticket's cycle
+  time from the Jira changelog, and pull request reviews and each pull request's review activity.
+  The template's sprint jobs aren't Kafka's, since its Jira has no sprints.
 - **Jobs write facts, never answers** ([CONTRACT.md](CONTRACT.md#what-a-job-writes)): a job makes
   real entities or adds a value to one entity, and never groups entities into a new type. The
   lead time rollups by issue type and by month were removed for this: they're breakdowns of

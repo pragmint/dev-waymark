@@ -13,15 +13,36 @@ filters and visualizations answer those over any date range, filter and breakdow
 drill-down to the tickets behind each number. The rule is in
 [CONTRACT.md](https://github.com/pragmint/dev-waymark/blob/main/pipeline/CONTRACT.md#what-a-job-writes).
 
-One example:
+The examples, each a fact Waymark filters and charts but can't work out itself, since it doesn't
+join one entity type to another:
 
 - **`change_issue_type`**: adds `ticket_issue_type` to each pull request that mentions a ticket
-  with an issue type: that issue type when all its tickets share one, otherwise `Mixed`. Waymark
-  can then slice pull requests by issue type, which it can't do itself since it doesn't join
-  pull requests to tickets. How a pull request with tickets of several types counts is this
-  client's rule to change.
+  with an issue type: that issue type when all its tickets share one, otherwise `Mixed`. How a
+  pull request with tickets of several types counts is this client's rule to change.
+- **`ticket_status_changes`**: one `ticket_status_change` per move in an issue's status history,
+  with the statuses, status groups and Jira categories it moved between and
+  `hours_in_from_status`, how long the ticket sat in the status it left. Time spent in one status
+  group, such as design, is a breakdown of that in Waymark.
+- **`ticket_cycle_time`**: adds to each ticket `started_at` (its first move into an in-progress
+  category), `finished_at` (its last move into done, while it stays done), `cycle_time_hours`
+  between them, `reopened_count` and `returned_to_todo_count`.
+- **`change_reviews`**: one `change_review` per submitted pull request review, with its
+  `reviewer` and `state`.
+- **`change_review_activity`**: adds to each reviewed pull request `review_count`,
+  `reviewer_count`, `first_review_at`, `first_approved_at`, `changes_requested_count` and
+  `hours_to_first_review`.
+- **`sprints`**: one `sprint` per sprint on the boards in `jira.sprint_boards`, with its `state`,
+  `goal` and dates. A future sprint on Jira Server has no date until it starts, so it isn't one
+  yet.
+- **`ticket_sprint_links`**: one `ticket_sprint_link` per ticket in a sprint, with the sprint's
+  name and state and `done_in_sprint`: whether the ticket was resolved between the sprint's start
+  and its completion.
+- **`ticket_sprint_count`**: adds `sprint_count` to each ticket that has been in a sprint. More
+  than one means it was carried over.
 
-Delete it if this client doesn't want it.
+Delete the sprint jobs if this client doesn't use sprints, and any other this client doesn't
+want. Whether a ticket is fast, slow or stale, and how many there are, is a filter or
+visualization in Waymark, not a job.
 
 Changes go through pull requests, and the `jobs` workflow does the rest:
 

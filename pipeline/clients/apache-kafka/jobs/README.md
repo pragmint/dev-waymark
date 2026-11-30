@@ -3,9 +3,12 @@
 Jobs only this client runs go here, one folder each, as in [`../../../jobs/`](../../../jobs/). A job
 here replaces a shared job of the same name.
 
-- **`change_issue_type`**: adds `ticket_issue_type` to each pull request that mentions a ticket
-  with an issue type: that issue type when all its tickets share one, otherwise `Mixed`.
+They are the client template's examples in
+[`../../../templates/client-app/jobs/`](../../../templates/client-app/jobs/), which describes each:
+`change_issue_type`, `ticket_status_changes`, `ticket_cycle_time`, `change_reviews` and
+`change_review_activity`. The template's sprint jobs aren't here: no Kafka issue is in a sprint,
+and Apache's Jira only serves the agile API to a logged-in user. A test checks that these copies
+match the template's.
 
-It is the same as the client template's example in
-[`../../../templates/client-app/jobs/`](../../../templates/client-app/jobs/). Lead time by issue
-type, or by month, is a breakdown of the tickets' `lead_time_hours` in Waymark, not a job.
+Lead time by issue type, or by month, is a breakdown of the tickets' `lead_time_hours` in
+Waymark, not a job.
