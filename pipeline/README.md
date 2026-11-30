@@ -280,9 +280,26 @@ A client is one TOML file in `clients/`, plus its own jobs in `clients/<client>/
 | `jira.flavor`                | `server` for Jira Server or Data Center, `cloud` for `*.atlassian.net`.                                          |
 | `jira.base_url`              | Jira's base URL.                                                                                                 |
 | `jira.jql`                   | Which issues to fetch. Order by a stable field, such as `key`, so paging can't skip issues.                      |
+| `jira.sprint_boards`         | Optional. Ids of the scrum boards whose sprints to fetch, such as `[12]`: the `rapidView` in a board's URL.      |
 | `mapping.ticket_key_pattern` | Regex for a ticket key in pull request text, uppercase, such as `KAFKA-[0-9]+`.                                  |
 | `[mapping.statuses]`         | Jira status to status group, such as `"In Review" = "In Progress"`. An unlisted status uses Jira's own category. |
 | `[[mapping.jira_fields]]`    | Extra Jira fields to keep as entity metadata, one table per field (below).                                       |
+
+The template's sources write these raw tables:
+
+| Table                    | One row per                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| `raw.github_pulls`       | Pull request, per repo in `github.repos`.                                                 |
+| `raw.github_reviews`     | Submitted review of a pull request fetched in the same run, through GitHub's GraphQL API. |
+| `raw.jira_issues`        | Issue matching `jira.jql`, with its status changes in `changelog`.                        |
+| `raw.jira_statuses`      | Jira status, with its category. Fetched whole every run.                                  |
+| `raw.jira_sprints`       | Sprint on a board in `jira.sprint_boards`. Fetched whole every run.                       |
+| `raw.jira_sprint_issues` | Issue in a sprint, fetched with the sprint, so a sprint's latest load holds its issues.   |
+
+`changelog` keeps only status changes, and says whether the history is `complete`: Jira Cloud's
+search returns at most an issue's 40 latest histories, and the jobs skip an issue whose history
+was cut short rather than measure from a missing move. Data a job reads from a new raw table or
+column is there only from the first run that fetched it, so run `--full` after adding one.
 
 Each `[[mapping.jira_fields]]` entry has a `key` (the metadata name: lowercase letters, digits and
 `_`), a `path` into the issue's `fields` JSON (`$.votes.votes`) and a `value_type` (`string`,

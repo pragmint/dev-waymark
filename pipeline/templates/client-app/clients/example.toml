@@ -11,6 +11,9 @@ flavor = "cloud"
 base_url = "https://example.atlassian.net"
 # Order by a stable field so offset paging can't skip or repeat issues mid-run.
 jql = "project = EX ORDER BY key ASC"
+# The scrum boards whose sprints to fetch: the rapidView in a board's URL. Leave it out, and
+# delete the sprint jobs, if the client doesn't use sprints.
+# sprint_boards = [12]
 
 [mapping]
 # Uppercase, because PR text is uppercased before matching.
