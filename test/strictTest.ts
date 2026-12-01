@@ -5,6 +5,7 @@ import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Pool } from 'pg';
+import { TEST_MODE_VALUE } from '../src/config';
 import { writeLineageFixture } from '../src/db/source/lineageFixture';
 import { loadE2EEnv } from './e2eEnv';
 
@@ -15,7 +16,7 @@ import { loadE2EEnv } from './e2eEnv';
 const BASE_PORT = 4080;
 
 const APP_DB_DEFAULTS: Record<string, string> = {
-  DEV_WAYMARK_TEST_MODE: '1',
+  DEV_WAYMARK_TEST_MODE: TEST_MODE_VALUE,
   DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
   DEV_WAYMARK_APP_DB_URL: 'sqlite:///:memory:',
 };
@@ -52,6 +53,8 @@ async function waitForPort(port: number, timeoutMs: number): Promise<void> {
 //   sqlite :memory:  → unchanged (already per-process)
 //   sqlite file      → foo.sqlite → foo-worker-N.sqlite
 //   postgres         → dbname → dbname_worker_N (created by globalSetup.ts)
+// The server's test-mode guard (isDisposableAppDb in src/config.ts) accepts only
+// these shapes, since test mode wipes the DB: keep the two in step.
 export function urlForWorker(url: string, workerIndex: number): string {
   if (url.includes(':memory:')) return url;
   if (url.startsWith('sqlite:///')) {

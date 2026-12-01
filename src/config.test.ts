@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { loadConfig, parseSqliteUrl, resolveSourceUrl } from './config';
+import { isDisposableAppDb, loadConfig, parseSqliteUrl, resolveSourceUrl } from './config';
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void) {
   const originals: Record<string, string | undefined> = {};
@@ -39,6 +39,27 @@ describe('parseSqliteUrl', () => {
   });
 });
 
+describe('isDisposableAppDb', () => {
+  it('accepts the per-worker databases the e2e harness creates', () => {
+    expect(isDisposableAppDb('sqlite', 'sqlite:///:memory:')).toBe(true);
+    expect(isDisposableAppDb('sqlite', 'sqlite:///e2e-worker-3.sqlite')).toBe(true);
+    expect(
+      isDisposableAppDb('postgres', 'postgresql://u:p@localhost:5433/waymark_app_e2e_worker_0')
+    ).toBe(true);
+  });
+
+  it('rejects dev, shared and remote databases', () => {
+    expect(isDisposableAppDb('sqlite', 'sqlite:///dev-waymark-app.sqlite')).toBe(false);
+    expect(isDisposableAppDb('postgres', 'postgresql://u:p@localhost:5433/waymark_app')).toBe(
+      false
+    );
+    expect(isDisposableAppDb('postgres', 'postgresql://u:p@localhost:5433/waymark_app_e2e')).toBe(
+      false
+    );
+    expect(isDisposableAppDb('postgres', 'not a url')).toBe(false);
+  });
+});
+
 describe('loadConfig', () => {
   const cleanEnv = {
     PORT: undefined,
@@ -46,7 +67,51 @@ describe('loadConfig', () => {
     DEV_WAYMARK_SOURCE_DB_URL: undefined,
     DEV_WAYMARK_APP_DB_ADAPTER: undefined,
     DEV_WAYMARK_APP_DB_URL: undefined,
+    DEV_WAYMARK_TEST_MODE: undefined,
   };
+
+  it('rejects the old harmless-looking value instead of silently ignoring it', () => {
+    withEnv(
+      { ...cleanEnv, DEV_WAYMARK_TEST_MODE: '1', DEV_WAYMARK_APP_DB_URL: 'sqlite:///:memory:' },
+      () => {
+        expect(() => loadConfig()).toThrow(/must be unset or "dangerous-reset"/);
+      }
+    );
+  });
+
+  it('refuses test mode against the default dev SQLite file', () => {
+    withEnv({ ...cleanEnv, DEV_WAYMARK_TEST_MODE: 'dangerous-reset' }, () => {
+      expect(() => loadConfig()).toThrow(/Refusing to start/);
+    });
+  });
+
+  it('refuses test mode against a non-worker postgres database, without echoing the URL', () => {
+    withEnv(
+      {
+        ...cleanEnv,
+        DEV_WAYMARK_TEST_MODE: 'dangerous-reset',
+        DEV_WAYMARK_APP_DB_ADAPTER: 'postgres',
+        DEV_WAYMARK_APP_DB_URL: 'postgresql://u:secret@db.example.com/waymark_app',
+      },
+      () => {
+        expect(() => loadConfig()).toThrow(/Refusing to start/);
+        expect(() => loadConfig()).not.toThrow(/secret/);
+      }
+    );
+  });
+
+  it('allows test mode against a disposable e2e database', () => {
+    withEnv(
+      {
+        ...cleanEnv,
+        DEV_WAYMARK_TEST_MODE: 'dangerous-reset',
+        DEV_WAYMARK_APP_DB_URL: 'sqlite:///:memory:',
+      },
+      () => {
+        expect(loadConfig().testMode).toBe(true);
+      }
+    );
+  });
 
   it('returns defaults when no env vars are set', () => {
     withEnv(cleanEnv, () => {

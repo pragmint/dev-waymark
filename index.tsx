@@ -59,7 +59,9 @@ await appStateRepo.migrate();
 if (config.testMode) {
   // Every e2e run starts with a clean app-state DB. SQLite `:memory:` is
   // already fresh per process; this matters for the devenv Postgres path
-  // where the database persists state across runs.
+  // where the database persists state across runs. loadConfig has already refused
+  // test mode unless the app DB is a disposable per-worker one.
+  console.warn('DEV_WAYMARK_TEST_MODE=dangerous-reset: deleting all app-state data before startup');
   await appStateRepo.truncateData();
 }
 initAppStateRepo(appStateRepo);
