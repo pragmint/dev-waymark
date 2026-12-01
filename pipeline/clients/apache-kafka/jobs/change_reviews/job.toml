@@ -1,0 +1,3 @@
+description = "One review per submitted GitHub pull request review: the latest raw version of each, with its reviewer and state."
+inputs = ["raw.github_reviews", "entities[type=change]"]
+entity_type = "change_review"

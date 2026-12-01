@@ -7,6 +7,7 @@ import {
   buildChartData,
   buildChartJsConfig,
   buildExcludedEntityFilters,
+  seriesQueryFor,
   validateVisualizationConfig,
 } from '../domain/chartDataBuilder';
 import { buildEntityUrl } from '../domain/filterUrl';
@@ -54,10 +55,9 @@ export async function chartDataByIdHandler(c: Context) {
   const preset = await repo.getPreset(viz.presetId);
   if (!preset) return c.json({ error: 'Preset not found' }, 404);
 
-  const entityRepo = getEntityRepo();
-  const entities = await entityRepo.list(preset.tree);
+  const series = await getEntityRepo().aggregateSeries(preset.tree, seriesQueryFor(viz.config));
 
-  const chartResult = buildChartData(entities, viz.config);
+  const chartResult = buildChartData(series, viz.config);
   const chartJsConfig = buildChartJsConfig(chartResult, viz.config);
 
   return c.json({
@@ -95,10 +95,9 @@ export async function chartDataPreviewHandler(c: Context) {
   const preset = await repo.getPreset(body.presetId);
   if (!preset) return c.json({ error: 'Preset not found' }, 404);
 
-  const entityRepo = getEntityRepo();
-  const entities = await entityRepo.list(preset.tree);
+  const series = await getEntityRepo().aggregateSeries(preset.tree, seriesQueryFor(config));
 
-  const chartResult = buildChartData(entities, config);
+  const chartResult = buildChartData(series, config);
   const chartJsConfig = buildChartJsConfig(chartResult, config);
 
   return c.json({

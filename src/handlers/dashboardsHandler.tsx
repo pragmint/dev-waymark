@@ -14,8 +14,8 @@ import {
   extendLabelsForWaymarks,
   filterWaymarksInRange,
   padDatasetsToLength,
-  requiredFieldKeys,
   resolveWaymarkAnchors,
+  seriesQueryFor,
   suppressAnchoredPointMarkers,
   syncComparisonYAxis,
   validateVisualizationConfig,
@@ -44,26 +44,25 @@ import type {
   VisualizationSummary,
 } from '../schemas/visualization';
 import type { ChartDataResult, ChartJsConfig } from '../domain/chartDataBuilder';
-import type { EntityWithMetadata } from '../schemas/entity';
+import type { GroupedSeries, SeriesQuery } from '../schemas/chartSeries';
 
-// Fetches entities for a tree, scoped to the metadata keys the viz config
-// actually reads, and memoized by tree shape — a single card build can ask
-// for the same population more than once (e.g. boundary anchoring re-derives
-// full history, which for an unbounded date range is identical to the
-// lookback query or even the main query) and this avoids paying for an
-// identical fetch twice.
-type EntityLister = (tree: FilterTree) => Promise<EntityWithMetadata[]>;
+// Loads a viz's grouped series for a tree, aggregated by the source, and
+// memoized by tree shape — a single card build can ask for the same population
+// more than once (e.g. boundary anchoring re-derives full history, which for an
+// unbounded date range is identical to the lookback query or even the main
+// query) and this avoids paying for an identical query twice.
+type SeriesLoader = (tree: FilterTree) => Promise<GroupedSeries>;
 
-function makeEntityLister(
+function makeSeriesLoader(
   entityRepo: ReturnType<typeof getEntityRepo>,
-  keys: string[]
-): EntityLister {
-  const cache = new Map<string, Promise<EntityWithMetadata[]>>();
+  query: SeriesQuery
+): SeriesLoader {
+  const cache = new Map<string, Promise<GroupedSeries>>();
   return tree => {
     const cacheKey = JSON.stringify(canonicalizeTree(tree));
     let hit = cache.get(cacheKey);
     if (!hit) {
-      hit = entityRepo.list(tree, { keys });
+      hit = entityRepo.aggregateSeries(tree, query);
       cache.set(cacheKey, hit);
     }
     return hit;
@@ -96,7 +95,7 @@ async function applyLookbackSmoothing(
   presetTree: FilterTree,
   computedRange: ComputedDateRange,
   dateField: string | null,
-  listEntities: EntityLister
+  loadSeries: SeriesLoader
 ): Promise<string[] | null> {
   if (!config.smoothing || !computedRange.start || !dateField) return null;
   if (chartResult.smoothingDatasetIndex == null) return null;
@@ -105,12 +104,12 @@ async function applyLookbackSmoothing(
     { start: null, end: computedRange.end, label: '' },
     dateField
   );
-  const lookbackEntities = await listEntities(combineWithExtras(presetTree, lookbackFilters));
+  const lookbackSeries = await loadSeries(combineWithExtras(presetTree, lookbackFilters));
 
   const mainLabel = chartResult.datasets[0].label;
   const lookback = buildLookbackSmoothingDataset(
     chartResult.labels,
-    lookbackEntities,
+    lookbackSeries,
     mainLabel,
     config
   );
@@ -163,7 +162,7 @@ async function applyWaymarks(
   presetTree: FilterTree,
   computedRange: ComputedDateRange,
   repo: ReturnType<typeof getAppStateRepo>,
-  listEntities: EntityLister
+  loadSeries: SeriesLoader
 ): Promise<number> {
   const bucket = viz.config.xAxis?.timeBucket;
   if (!bucket) return chartResult.labels.length;
@@ -172,8 +171,8 @@ async function applyWaymarks(
   const waymarks = filterWaymarksInRange(allWaymarks, computedRange);
   if (waymarks.length === 0) return chartResult.labels.length;
 
-  const historyEntities = await listEntities(presetTree);
-  const anchors = resolveWaymarkAnchors(waymarks, historyEntities, viz.config);
+  const history = await loadSeries(presetTree);
+  const anchors = resolveWaymarkAnchors(waymarks, history, viz.config);
 
   const extended = extendLabelsForWaymarks(chartResult.labels, bucket, waymarks, computedRange);
   if (extended.labels.length > chartResult.labels.length) {
@@ -241,17 +240,17 @@ async function buildCardUncached(
   const filteredTree = combineWithExtras(preset.tree, rangeFilters);
 
   const entityRepo = getEntityRepo();
-  const listEntities = makeEntityLister(entityRepo, requiredFieldKeys(viz.config));
-  const entities = await listEntities(filteredTree);
+  const loadSeries = makeSeriesLoader(entityRepo, seriesQueryFor(viz.config));
+  const series = await loadSeries(filteredTree);
 
-  const chartResult = buildChartData(entities, viz.config, computedRange);
+  const chartResult = buildChartData(series, viz.config, computedRange);
   const extendedLabelsForSmoothing = await applyLookbackSmoothing(
     chartResult,
     viz.config,
     preset.tree,
     computedRange,
     dateField,
-    listEntities
+    loadSeries
   );
 
   // Must run after lookback smoothing (patches its final values, not a
@@ -259,10 +258,10 @@ async function buildCardUncached(
   // "last index" still means the true end of the visible range).
   let anchorInfo: BoundaryAnchorInfo | null = null;
   if (viz.config.xAxis?.timeBucket) {
-    const fullHistoryEntities = await listEntities(preset.tree);
+    const fullHistory = await loadSeries(preset.tree);
     anchorInfo = anchorBoundariesToAdjacentData(
       chartResult,
-      fullHistoryEntities,
+      fullHistory,
       viz.config,
       computedRange
     );
@@ -275,7 +274,7 @@ async function buildCardUncached(
     preset.tree,
     computedRange,
     repo,
-    listEntities
+    loadSeries
   );
 
   const chartJsConfig = buildChartJsConfig(chartResult, viz.config);
@@ -329,9 +328,8 @@ async function buildCardUncached(
 }
 
 // Short-TTL cache over buildCardUncached — the dominant remaining cost on a
-// multi-chart dashboard, since bun:sqlite queries run synchronously on the
-// single JS thread and don't overlap across the Promise.all over cards, so
-// wall time scales with chart count. App state (visualizations, presets,
+// multi-chart dashboard, whose source queries and chart building repeat for
+// every card on every load. App state (visualizations, presets,
 // waymarks) is mutable at runtime — unlike the read-only source db — so this
 // cache is invalidated in full (see invalidateCardCache) whenever any of
 // those are written, rather than relying on the TTL alone to bound staleness.

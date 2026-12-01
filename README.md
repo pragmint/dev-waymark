@@ -52,40 +52,46 @@ Unless otherwise configured, the server runs at `http://localhost:4040`
 
 ### Source database
 
-By default Dev Waymark never creates or migrates the source database schema. The expected schema is documented in `src/db/source/schema.ts`, and a configured source (SQLite file, remote Postgres, Redshift) must have the `entities` and `entity_metadata` tables in place before the app starts.
+The source is a pipeline snapshot of Parquet files, read through DuckDB: a bucket root with a `latest.json`, a snapshot manifest, or a plain folder of `<table>.parquet` files, set with `DEV_WAYMARK_SOURCE_URL`. Its tables are defined in [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md); `entities` and `entity_metadata` must be there when the app starts.
 
-Set `DEV_WAYMARK_SOURCE_DB_SEED` to opt into automatic schema + seed management for a source Dev Waymark owns:
+Dev Waymark never writes to the source. Its test data comes as committed pipeline snapshots instead: the golden dataset (see [Golden dataset](#golden-dataset)), and a tiny e2e one in `fixtures/e2e/bucket/`, which every Playwright server reads.
 
-- `none` (default) — leave the source alone. Assumed to have the schema and rows already.
-- `golden` — apply schema, truncate rows, load the full golden dataset (`src/db/source/goldenSeed.ts`). Use for local dev.
-- `e2e` — apply schema, truncate rows, load the compact e2e dataset (`src/db/source/e2eSeed.ts`). Use for Playwright.
+### Data pipeline
 
-Any value other than `none` TRUNCATES the source on every start — never point at a real source DB.
+[`pipeline/`](pipeline/README.md) is a separate Python project that extracts GitHub and Jira and builds the `entities` and `entity_metadata` tables as Parquet snapshots in a bucket, with row-level lineage back to the raw records. Point the DuckDB adapter at the bucket to read it:
+
+```bash
+DEV_WAYMARK_SOURCE_URL=/tmp/waymark-bucket bun dev
+```
+
+Lineage pages live at `/lineage/<table>/<_row_id>`. Start with the pipeline's [quick start](pipeline/README.md#quick-start); [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md) defines the tables it writes.
 
 ### App-state database
 
-Dev Waymark owns and manages the app-state database schema. Migrations run automatically at startup via `appStateRepo.initialize()`. To run them explicitly without starting the server:
+Dev Waymark owns and manages the app-state database schema. Migrations run automatically at startup via `appStateRepo.migrate()`. To run them explicitly without starting the server:
 
 ```bash
 bun migrate
 ```
 
-### Golden seed data
+### Golden dataset
 
-For local development, set `DEV_WAYMARK_SOURCE_DB_SEED=golden` in your `.env` (see `.env.example`). At startup Dev Waymark will apply the source schema, truncate any existing rows, and load the golden dataset (`src/db/source/goldenSeed.ts`). With `:memory:` SQLite the seed is cached on disk between runs for fast boots.
+With no source configured, `bun dev` reads the golden dataset: a committed pipeline snapshot in `fixtures/golden/bucket/`, read through DuckDB. Its values are frozen in `fixtures/golden/values/`; its raw Jira and GitHub records are invented, in the shapes those APIs return, so every value has lineage to drill into. It's test data for the app, not output of the pipeline's jobs.
 
-### Running against Postgres locally
+`bun test:e2e` reads a tiny dataset built the same way, in `fixtures/e2e/bucket/`, from the values in `src/db/source/goldenFixture/e2eValues.ts`.
 
-`devenv.nix` declares a single Postgres 16 instance on port `5433` with four databases pre-created: `waymark_source` / `waymark_app` (for `bun dev`) and `waymark_source_e2e` / `waymark_app_e2e` (for `bun test:e2e`). Isolation between the two workflows is by database name, not by process, so both can run simultaneously against the same devenv session.
+After changing either's values or `src/db/source/goldenFixture/`, regenerate both with `bun scripts/generate-golden-fixture.ts` and commit the result. `bun test` fails while a committed snapshot is stale.
+
+### Running the app-state database on Postgres locally
+
+The app-state database defaults to SQLite; Postgres is optional. `devenv.nix` declares a single Postgres 16 instance on port `5433` with two databases pre-created: `waymark_app` (for `bun dev`) and `waymark_app_e2e` (for `bun test:e2e`, which adds a `_worker_N` copy per Playwright worker). Isolation between the two workflows is by database name, not by process, so both can run simultaneously against the same devenv session.
 
 ```bash
 devenv up -d      # background postgres via process-compose
 bun dev
 ```
 
-The connection URLs and `DEV_WAYMARK_SOURCE_DB_SEED=golden` are set in `.env` (see `.env.example`). The seed value opts the source Postgres into "fresh on every start" behavior: at startup Dev Waymark applies the source schema, truncates `entities` / `entity_metadata`, and reseeds the dataset. App-state migrations run automatically at startup, so `bun migrate` is not required.
-
-**Never set `DEV_WAYMARK_SOURCE_DB_SEED` to a non-`none` value against a real source database** — it will TRUNCATE its rows on every boot. Leave it `none` (the default) for prod-style configurations; Dev Waymark will then treat the source as read-only and never touch its schema.
+The connection URL is set in `.env` (see `.env.example`, Example B). App-state migrations run automatically at startup, so `bun migrate` is not required.
 
 Stop the devenv processes with `devenv processes down` when you're done for the day. Nix and devenv must be installed — see [devenv.sh](https://devenv.sh/getting-started/) for platform install instructions.
 
@@ -139,15 +145,15 @@ bun test:e2e -- path/to/spec.ts -g "test name pattern"
 
 Playwright starts its own server on port `4080` — don't start `bun dev` first.
 
-The webServer environment is loaded from `.env.e2e` (gitignored) if present, layered on top of an in-memory SQLite fallback so behavior is unchanged when the file is absent. Copy the example to customise:
+Every test server reads the committed e2e snapshot in `fixtures/e2e/bucket/`; that isn't configurable. The app-state database is: the webServer environment is loaded from `.env.e2e` (gitignored) if present, layered on top of an in-memory SQLite app DB so behavior is unchanged when the file is absent. Copy the example to customise:
 
 ```bash
 cp .env.e2e.example .env.e2e
 ```
 
-When `.env.e2e` uses the Postgres adapter, `test/globalSetup.ts` runs `devenv up -d` if the Postgres port isn't already listening and waits for it to accept connections. `test/globalTeardown.ts` calls `devenv processes down` — but only when this run was the one that started devenv (tracked via a `.devenv-e2e-owned` marker file). If your `bun dev` session already has devenv running, e2e reuses it and leaves it alone at the end.
+The example keeps the app DB in in-memory SQLite. To run e2e against Postgres instead, switch to the Postgres block in `.env.e2e`. Then `test/globalSetup.ts` runs `devenv up -d` if the Postgres port isn't already listening and waits for it to accept connections. `test/globalTeardown.ts` calls `devenv processes down` — but only when this run was the one that started devenv (tracked via a `.devenv-e2e-owned` marker file). If your `bun dev` session already has devenv running, e2e reuses it and leaves it alone at the end.
 
-To run without devenv, comment out the Postgres block in `.env.e2e`; the fallback in `playwright.config.ts` uses in-memory SQLite and globalSetup skips the devenv lifecycle entirely.
+With SQLite, globalSetup skips the devenv lifecycle entirely.
 
 ## Architecture
 
@@ -157,46 +163,38 @@ Server-side rendered web app built with **Hono** + **Bun**, JSX templating, no c
 
 Dev Waymark separates **source data** from **application state**:
 
-| Concern                           | Owner             | Adapters                   | Default                  |
-| --------------------------------- | ----------------- | -------------------------- | ------------------------ |
-| Source data (entities + metadata) | External / client | SQLite, Postgres, Redshift | in-memory SQLite         |
-| App state (presets, views, etc.)  | Dev Waymark       | SQLite, Postgres           | `dev-waymark-app.sqlite` |
+| Concern                           | Owner             | Storage                                 | Default                  |
+| --------------------------------- | ----------------- | --------------------------------------- | ------------------------ |
+| Source data (entities + metadata) | Pipeline / client | Parquet snapshot, always read by DuckDB | `fixtures/golden/bucket` |
+| App state (presets, views, etc.)  | Dev Waymark / app | SQLite or Postgres                      | `dev-waymark-app.sqlite` |
 
-The two databases are configured independently and can live on different servers. Dev Waymark leaves the source schema alone by default; setting `DEV_WAYMARK_SOURCE_DB_SEED` to `golden` or `e2e` is the only way to opt in to schema management + reseed for a source.
+The two are configured independently. The source isn't pluggable: it is always a pipeline snapshot (see [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md)), and the repositories write DuckDB SQL against it. Dev Waymark never creates, migrates or writes to it.
 
 ### Data flow
 
 ```
-Source DB (SQLite / Postgres / Redshift)
-    ↓  SourceDataAdapter
-entityRepository (EAV queries, filters)
+Pipeline snapshot (Parquet)
+    ↓  DuckdbSourceAdapter (src/db/source/duckdb.ts)
+entityRepository (EAV queries, filters, chart aggregation)
     ↓
 Handlers → Page Components → HTML
 ```
 
-Application state writes flow through `AppStateRepository`, never through the source adapter.
+Application state writes flow through `AppStateRepository`; the source is read-only from the app's standpoint.
 
 ### Layer responsibilities
 
-- **`index.tsx`** — Entry point. Loads config, initialises adapters, wires routes.
+- **`index.tsx`** — Entry point. Loads config, opens the source and app-state stores, wires routes.
 - **`src/config.ts`** — Centralised environment config. Single place to read all env vars.
-- **`src/db/source/`** — `SourceDataAdapter` interface + SQLite / Postgres / Redshift implementations.
-- **`src/db/source/schema.ts`** — Documented source schema DDL, in both SQLite and Postgres flavours. Applied automatically when `DEV_WAYMARK_SOURCE_DB_SEED` is set to `golden` or `e2e`.
-- **`src/db/sqliteUtils.ts`** — `runSql()` helper for executing multi-statement DDL blocks.
+- **`src/db/source/`** — Opens a pipeline snapshot in DuckDB (`duckdb.ts`), plus the golden and test fixtures.
 - **`src/db/appState/`** — `AppStateRepository` interface + SQLite / Postgres implementations.
 - **`src/db/appState/migrations/`** — App-state migration files (one per feature).
-- **`src/db/entityRepository.ts`** — EAV query logic. Uses `SourceDataAdapter` — not tied to any specific DB driver.
+- **`src/db/entityRepository.ts`** — EAV query logic in DuckDB SQL: filters, paging, and the grouped series behind each chart.
 - **`src/handlers/`** — Thin route handlers: parse request, call repo, render page.
 - **`src/domain/`** — Pure business logic.
 - **`src/schemas/`** — Shared Zod schemas and inferred types.
 - **`src/frontend/`** — JSX page/component templates and client-side scripts.
-- **`pipelines/`** — Development utilities (seed, fixture generation). Not part of app startup.
-
-### Adding a new source adapter
-
-1. Create `src/db/source/<name>.ts` implementing `SourceDataAdapter`.
-2. Add the adapter name to `SourceDbAdapterSchema` in `src/config.ts`.
-3. Add a case to `createSourceAdapter()` in `src/db/source/factory.ts`.
+- **`pipeline/`** — The Python data pipeline that builds the source tables. Separate from the app; see [Data pipeline](#data-pipeline).
 
 ### Adding a new app state adapter
 

@@ -1,0 +1,3 @@
+description = "One sprint per Jira sprint on the client's sprint boards: the latest raw version of each, with its state, goal and dates."
+inputs = ["raw.jira_sprints"]
+entity_type = "sprint"

@@ -59,7 +59,7 @@ async function ensureWorkerDatabases(
   env: Record<string, string>,
   workerCount: number
 ): Promise<void> {
-  const urls = [env.DEV_WAYMARK_SOURCE_DB_URL, env.DEV_WAYMARK_APP_DB_URL].filter(
+  const urls = [env.DEV_WAYMARK_APP_DB_URL].filter(
     (url): url is string =>
       !!url && (url.startsWith('postgres://') || url.startsWith('postgresql://'))
   );

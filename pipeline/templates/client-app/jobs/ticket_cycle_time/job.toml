@@ -1,0 +1,6 @@
+description = "Each ticket's cycle from its status changes: when work first started and last finished, the hours between them, and how often it was reopened or went back to to-do, added to the ticket as metadata."
+inputs = [
+  "entities[type=ticket_status_change]",
+  "entity_metadata[entity_type=ticket_status_change]",
+]
+adds_to = "ticket"

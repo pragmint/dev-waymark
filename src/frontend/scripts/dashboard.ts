@@ -8,7 +8,8 @@ import {
   parseVizDashboardCounts,
   parseVizIds,
 } from './dashboardInputs';
-import type { DateRange, DateRangePeriod } from '../../domain/dateRange';
+import type { DateRange } from '../../domain/dateRange';
+import type { DateRangePeriod } from '../../schemas/dateRangePeriod';
 import { readJsonEmbed } from './jsonEmbed';
 import { followLink, linksNamed, replaceLinks, wireSelectToLinks } from './links';
 

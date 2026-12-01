@@ -2,31 +2,84 @@ import { describe, test, expect } from 'bun:test';
 import type { EntityWithMetadata } from '../schemas/entity';
 import type { VisualizationConfig } from '../schemas/visualization';
 import type { Waymark } from '../schemas/waymark';
-import type { ChartDataResult, ChartJsDataset } from './chartDataBuilder';
+import type { BoundaryAnchorInfo, ChartDataResult, ChartJsDataset } from './chartDataBuilder';
 import {
   aggregate,
-  anchorBoundariesToAdjacentData,
+  anchorBoundariesToAdjacentData as anchorBoundariesForSeries,
   bucketDate,
   convertUnit,
   computeDerivedMetric,
-  buildChartData,
+  buildChartData as buildChartDataForSeries,
   buildChartJsConfig,
   buildExcludedEntityFilters,
-  buildLookbackSmoothingDataset,
+  buildLookbackSmoothingDataset as buildLookbackSmoothingForSeries,
   buildPointEntityFilters,
   buildSmoothingWindowEntityFilters,
   buildWaymarkDataset,
   extendLabelsForWaymarks,
   fillRangeGapLabels,
   filterWaymarksInRange,
+  groupEntities,
   padDatasetsToLength,
-  resolveWaymarkAnchors,
+  resolveWaymarkAnchors as resolveWaymarkAnchorsForSeries,
+  seriesQueryFor,
   suppressAnchoredPointMarkers,
   syncComparisonYAxis,
   validateVisualizationConfig,
 } from './chartDataBuilder';
 import { isGroup, isLeaf } from '../schemas/filterTree';
 import type { ComputedDateRange } from './dateRange';
+
+// The builders take a grouped series, which the source computes in SQL. These
+// tests describe them over entities, grouped by groupEntities, the reference
+// computation the SQL is checked against (src/db/seriesSql.test.ts).
+function buildChartData(
+  entities: EntityWithMetadata[],
+  config: VisualizationConfig,
+  computedRange?: ComputedDateRange
+): ChartDataResult {
+  return buildChartDataForSeries(groupEntities(entities, config), config, computedRange);
+}
+
+function buildLookbackSmoothingDataset(
+  visibleLabels: string[],
+  lookbackEntities: EntityWithMetadata[],
+  mainLabel: string,
+  config: VisualizationConfig
+) {
+  return buildLookbackSmoothingForSeries(
+    visibleLabels,
+    groupEntities(lookbackEntities, config),
+    mainLabel,
+    config
+  );
+}
+
+function resolveWaymarkAnchors(
+  waymarks: Waymark[],
+  fullHistoryEntities: EntityWithMetadata[],
+  config: VisualizationConfig
+): Map<number, number | null> {
+  return resolveWaymarkAnchorsForSeries(
+    waymarks,
+    groupEntities(fullHistoryEntities, config),
+    config
+  );
+}
+
+function anchorBoundariesToAdjacentData(
+  chartResult: ChartDataResult,
+  fullHistoryEntities: EntityWithMetadata[],
+  config: VisualizationConfig,
+  computedRange: ComputedDateRange
+): BoundaryAnchorInfo {
+  return anchorBoundariesForSeries(
+    chartResult,
+    groupEntities(fullHistoryEntities, config),
+    config,
+    computedRange
+  );
+}
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -1952,5 +2005,67 @@ describe('buildWaymarkDataset', () => {
     });
     const result = buildWaymarkDataset(waymark, 0, ['2026-01', '2026-02'], 'month');
     expect(result!.label).toBe('Ship goal');
+  });
+});
+
+describe('seriesQueryFor', () => {
+  const base: VisualizationConfig = {
+    chartType: 'bar',
+    category: { metadataKey: 'team' },
+    aggregation: { function: 'count' },
+  };
+
+  test('count ignores any configured value', () => {
+    const query = seriesQueryFor({ ...base, yAxis: { metadataKey: 'points', type: 'number' } });
+    expect(query.metric).toEqual({ kind: 'count' });
+    expect(query.group).toEqual({ kind: 'category', key: 'team' });
+  });
+
+  test('a time bucket takes precedence over a category', () => {
+    const query = seriesQueryFor({
+      ...base,
+      xAxis: { metadataKey: 'merged_at', type: 'date', timeBucket: 'month' },
+    });
+    expect(query.group).toEqual({ kind: 'timeBucket', key: 'merged_at', bucket: 'month' });
+  });
+
+  test('no grouping and no value map to none', () => {
+    const query = seriesQueryFor({
+      chartType: 'line',
+      xAxis: { metadataKey: 'merged_at', type: 'date' },
+      aggregation: { function: 'avg' },
+    });
+    expect(query.group).toEqual({ kind: 'none' });
+    expect(query.metric).toEqual({ kind: 'none' });
+  });
+
+  test('a derived metric takes precedence over the y-axis', () => {
+    const query = seriesQueryFor({
+      ...base,
+      aggregation: { function: 'sum' },
+      yAxis: { metadataKey: 'points', type: 'number' },
+      derivedMetric: { name: 'Total', type: 'sum', metadataKeys: ['a', 'b'] },
+    });
+    expect(query.metric).toEqual({ kind: 'sum', keys: ['a', 'b'] });
+    expect(query.scale).toBe(1);
+  });
+
+  test('folds duration unit, display unit and measure transform into one scale', () => {
+    const query = seriesQueryFor({
+      ...base,
+      aggregation: { function: 'avg' },
+      derivedMetric: {
+        name: 'Lead time',
+        type: 'duration',
+        startMetadataKey: 'opened_at',
+        endMetadataKey: 'merged_at',
+        unit: 'hours',
+      },
+      yAxis: { metadataKey: 'x', type: 'number', displayUnit: 'days' },
+      measureTransform: { divisor: 2, unitLabel: 'half-days' },
+    });
+    expect(query.metric).toEqual({ kind: 'duration', startKey: 'opened_at', endKey: 'merged_at' });
+    // seconds → hours → days, then halved.
+    expect(query.scale).toBeCloseTo(1 / 86400 / 2, 15);
   });
 });

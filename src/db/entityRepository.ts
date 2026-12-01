@@ -1,4 +1,5 @@
-import type { SourceDataAdapter, SqlParam } from './source/adapter';
+import { idInList } from './source/duckdb';
+import type { DuckdbSourceAdapter, SqlParam } from './source/duckdb';
 import { EntitySchema, MetadataSchema, MetadataValueTypeSchema } from '../schemas/entity';
 import type {
   Entity,
@@ -9,6 +10,8 @@ import type {
 } from '../schemas/entity';
 import { isGroup, isLeaf, canonicalizeTree } from '../schemas/filterTree';
 import type { FilterLeaf, FilterNode, FilterTree } from '../schemas/filterTree';
+import type { GroupedSeries, SeriesQuery } from '../schemas/chartSeries';
+import { buildSeriesSql } from './seriesSql';
 import { createTtlCache } from './queryCache';
 import type { TtlCache } from './queryCache';
 
@@ -82,14 +85,15 @@ function rangeSql(
     return { sql: `e.${entityField.column} ${cmp} ?`, params: [value] };
   }
   // Only include the numeric-cast branch when the bound parses as a finite
-  // number — otherwise `CAST('2024-01-05' AS REAL)` errors in Postgres
-  // (SQLite silently coerces to 0/2024, but that's meaningless anyway).
+  // number — comparing a number column against a date-like bound is meaningless.
+  // TRY_CAST, because AND does not guarantee evaluation order: DuckDB may cast
+  // a non-number value before checking value_type.
   const numeric = Number(value);
   if (Number.isFinite(numeric) && value.trim() !== '') {
     return {
       sql:
         `EXISTS (SELECT 1 FROM entity_metadata WHERE entity_id = e.id AND key = ? AND ` +
-        `((value_type = 'number' AND CAST(value AS REAL) ${cmp} ?) OR (value_type != 'number' AND value ${cmp} ?)))`,
+        `((value_type = 'number' AND TRY_CAST(value AS DOUBLE) ${cmp} ?) OR (value_type != 'number' AND value ${cmp} ?)))`,
       params: [leaf.key, numeric, value],
     };
   }
@@ -156,14 +160,16 @@ function buildWhereFromTree(tree: FilterTree): WhereResult {
   return { where: sql ? `WHERE ${sql}` : '', params };
 }
 
+const METADATA_COLUMNS = 'entity_id, key, value, value_type, created_at, updated_at';
+
 async function attachMetadata(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   entities: Entity[],
   keys?: string[]
 ): Promise<EntityWithMetadata[]> {
   if (entities.length === 0) return [];
 
-  const { sql: inSql, params: inParams } = adapter.inList(
+  const { sql: inSql, params: inParams } = idInList(
     'entity_id',
     entities.map(e => e.id)
   );
@@ -174,11 +180,13 @@ async function attachMetadata(
   const keyFilter =
     keys && keys.length > 0 ? ` AND key IN (${keys.map(() => '?').join(', ')})` : '';
   const keyParams: SqlParam[] = keys && keys.length > 0 ? keys : [];
-  const metaRows = await adapter.query(
-    `SELECT * FROM entity_metadata WHERE ${inSql}${keyFilter} ORDER BY key`,
+  // Not Zod-parsed: this is the hottest row path (every value of every listed
+  // entity), the snapshot's column types are fixed by pipeline/CONTRACT.md, and
+  // the explicit column list keeps the rows to Metadata's shape.
+  const allMetadata = await adapter.query<Metadata>(
+    `SELECT ${METADATA_COLUMNS} FROM entity_metadata WHERE ${inSql}${keyFilter} ORDER BY key`,
     [...inParams, ...keyParams]
   );
-  const allMetadata = metaRows.map(m => MetadataSchema.parse(m));
 
   const metaByEntityId = new Map<number, typeof allMetadata>();
   for (const m of allMetadata) {
@@ -235,7 +243,7 @@ function buildMetaFilters(rows: MetaValueRow[], distinctLimit: number): Availabl
 }
 
 async function buildEntityFieldFilters(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   populationCondition: string,
   params: SqlParam[]
 ): Promise<AvailableFilter[]> {
@@ -255,24 +263,21 @@ async function buildEntityFieldFilters(
   return filters;
 }
 
-// getAvailableFilters/listMetadataKeys are read-only aggregates over a source
-// database this app never writes to at runtime (see upsert's doc comment) —
-// staleness is bounded by CACHE_TTL_MS, not by any write path invalidating it.
-// If a feature ever lets users edit source entities/metadata in-app, this
-// needs to become invalidate-on-write instead.
+// getAvailableFilters/listMetadataKeys are aggregates over a read-only source,
+// so nothing invalidates them: staleness is bounded by CACHE_TTL_MS.
 const CACHE_TTL_MS = 30_000;
 const CACHE_MAX_ENTRIES = 300;
 
-// Keyed by adapter identity (not a module-level singleton) so each adapter —
-// each test's fresh in-memory database, or a real long-lived process adapter
-// — gets its own isolated cache. A shared cache keyed only on tree+options
-// would leak results across unrelated adapters/tests.
+// Keyed by source instance (not a module-level singleton) so each snapshot
+// opened — each test's own source, or the process's long-lived one — gets its
+// own isolated cache. A shared cache keyed only on tree+options would leak
+// results across unrelated sources/tests.
 const cachesByAdapter = new WeakMap<
-  SourceDataAdapter,
+  DuckdbSourceAdapter,
   { availableFilters: TtlCache<AvailableFilter[]>; metadataKeys: TtlCache<string[]> }
 >();
 
-function getCaches(adapter: SourceDataAdapter) {
+function getCaches(adapter: DuckdbSourceAdapter) {
   let caches = cachesByAdapter.get(adapter);
   if (!caches) {
     caches = {
@@ -285,7 +290,7 @@ function getCaches(adapter: SourceDataAdapter) {
 }
 
 async function fetchMetadataKeys(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   entityType: string
 ): Promise<string[]> {
   const rows = await adapter.query<{ key: string }>(
@@ -300,7 +305,7 @@ async function fetchMetadataKeys(
 }
 
 async function fetchAvailableFilters(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   tree: FilterTree,
   opts: { allDistinctValues?: boolean }
 ): Promise<AvailableFilter[]> {
@@ -364,7 +369,7 @@ export type PagedEntities = {
 
 export type EntityRepository = ReturnType<typeof createEntityRepository>;
 
-export function createEntityRepository(adapter: SourceDataAdapter) {
+export function createEntityRepository(adapter: DuckdbSourceAdapter) {
   return {
     // `opts.keys` scopes the metadata fetched per entity to a known subset
     // (e.g. the fields a chart's config actually reads) instead of every key —
@@ -404,11 +409,11 @@ export function createEntityRepository(adapter: SourceDataAdapter) {
     // export before deciding whether to fetch any rows.
     async count(tree: FilterTree): Promise<number> {
       const { where, params } = buildWhereFromTree(tree);
-      const countRows = await adapter.query<{ total: number | string }>(
+      const countRows = await adapter.query<{ total: number }>(
         `SELECT COUNT(*) AS total FROM entities e ${where}`,
         params
       );
-      return Number(countRows[0].total);
+      return countRows[0].total;
     },
 
     async listEntityTypes(): Promise<string[]> {
@@ -435,12 +440,11 @@ export function createEntityRepository(adapter: SourceDataAdapter) {
     async listPaged(tree: FilterTree, page: PageOptions): Promise<PagedEntities> {
       const { where, params } = buildWhereFromTree(tree);
 
-      const countRows = await adapter.query<{ total: number | string }>(
+      const countRows = await adapter.query<{ total: number }>(
         `SELECT COUNT(*) AS total FROM entities e ${where}`,
         params
       );
-      // node-pg returns COUNT(*) (int8) as a string.
-      const total = Number(countRows[0].total);
+      const total = countRows[0].total;
       const pageRows = await adapter.query(
         `SELECT * FROM entities e ${where} ORDER BY e.id DESC LIMIT ? OFFSET ?`,
         [...params, page.limit, page.offset]
@@ -467,6 +471,26 @@ export function createEntityRepository(adapter: SourceDataAdapter) {
       };
     },
 
+    // A chart's main series for the population a tree defines, grouped and
+    // aggregated in SQL (see seriesSql.ts): one row per label crosses over,
+    // instead of every entity and its metadata.
+    async aggregateSeries(tree: FilterTree, query: SeriesQuery): Promise<GroupedSeries> {
+      const { where, params } = buildWhereFromTree(tree);
+      const series = buildSeriesSql(query, where, params);
+      const rows = await adapter.query<{
+        label: string | null;
+        value: number | null;
+        excluded: number | null;
+      }>(series.sql, series.params);
+      const groups: GroupedSeries['groups'] = [];
+      let excludedCount = 0;
+      for (const row of rows) {
+        if (row.label === null) excludedCount = row.excluded ?? 0;
+        else groups.push({ label: row.label, value: row.value ?? 0 });
+      }
+      return { groups, excludedCount };
+    },
+
     // Available filters for the population defined by a filter tree.
     // Aggregation runs entirely in SQL — no entity ids leave the database.
     // `allDistinctValues: true` lifts the per-field 20-value cap — only the
@@ -484,29 +508,6 @@ export function createEntityRepository(adapter: SourceDataAdapter) {
       return getCaches(adapter).availableFilters.getOrCreate(cacheKey, () =>
         fetchAvailableFilters(adapter, tree, opts)
       );
-    },
-
-    async upsert(entity: Entity, metadata: Metadata[]): Promise<void> {
-      await adapter.execute(
-        `INSERT INTO entities (id, name, type)
-         VALUES (?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           name = excluded.name,
-           type = excluded.type`,
-        [entity.id, entity.name, entity.type]
-      );
-
-      for (const m of metadata) {
-        await adapter.execute(
-          `INSERT INTO entity_metadata (entity_id, key, value, value_type)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(entity_id, key) DO UPDATE SET
-             value = excluded.value,
-             value_type = excluded.value_type,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
-          [m.entity_id, m.key, m.value ?? null, m.value_type]
-        );
-      }
     },
   };
 }

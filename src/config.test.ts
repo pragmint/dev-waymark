@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { loadConfig, parseSqliteUrl } from './config';
+import { isDisposableAppDb, loadConfig, parseSqliteUrl, resolveSourceUrl } from './config';
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void) {
   const originals: Record<string, string | undefined> = {};
@@ -39,45 +39,87 @@ describe('parseSqliteUrl', () => {
   });
 });
 
+describe('isDisposableAppDb', () => {
+  it('accepts the per-worker databases the e2e harness creates', () => {
+    expect(isDisposableAppDb('sqlite', 'sqlite:///:memory:')).toBe(true);
+    expect(isDisposableAppDb('sqlite', 'sqlite:///e2e-worker-3.sqlite')).toBe(true);
+    expect(
+      isDisposableAppDb('postgres', 'postgresql://u:p@localhost:5433/waymark_app_e2e_worker_0')
+    ).toBe(true);
+  });
+
+  it('rejects dev, shared and remote databases', () => {
+    expect(isDisposableAppDb('sqlite', 'sqlite:///dev-waymark-app.sqlite')).toBe(false);
+    expect(isDisposableAppDb('postgres', 'postgresql://u:p@localhost:5433/waymark_app')).toBe(
+      false
+    );
+    expect(isDisposableAppDb('postgres', 'postgresql://u:p@localhost:5433/waymark_app_e2e')).toBe(
+      false
+    );
+    expect(isDisposableAppDb('postgres', 'not a url')).toBe(false);
+  });
+});
+
 describe('loadConfig', () => {
   const cleanEnv = {
     PORT: undefined,
-    DEV_WAYMARK_SOURCE_DB_ADAPTER: undefined,
+    DEV_WAYMARK_SOURCE_URL: undefined,
     DEV_WAYMARK_SOURCE_DB_URL: undefined,
-    DEV_WAYMARK_SOURCE_DB_NAME: undefined,
-    DEV_WAYMARK_SOURCE_DB_SEED: undefined,
     DEV_WAYMARK_APP_DB_ADAPTER: undefined,
     DEV_WAYMARK_APP_DB_URL: undefined,
+    DEV_WAYMARK_TEST_MODE: undefined,
   };
+
+  it('rejects the old harmless-looking value instead of silently ignoring it', () => {
+    withEnv(
+      { ...cleanEnv, DEV_WAYMARK_TEST_MODE: '1', DEV_WAYMARK_APP_DB_URL: 'sqlite:///:memory:' },
+      () => {
+        expect(() => loadConfig()).toThrow(/must be unset or "dangerous-reset"/);
+      }
+    );
+  });
+
+  it('refuses test mode against the default dev SQLite file', () => {
+    withEnv({ ...cleanEnv, DEV_WAYMARK_TEST_MODE: 'dangerous-reset' }, () => {
+      expect(() => loadConfig()).toThrow(/Refusing to start/);
+    });
+  });
+
+  it('refuses test mode against a non-worker postgres database, without echoing the URL', () => {
+    withEnv(
+      {
+        ...cleanEnv,
+        DEV_WAYMARK_TEST_MODE: 'dangerous-reset',
+        DEV_WAYMARK_APP_DB_ADAPTER: 'postgres',
+        DEV_WAYMARK_APP_DB_URL: 'postgresql://u:secret@db.example.com/waymark_app',
+      },
+      () => {
+        expect(() => loadConfig()).toThrow(/Refusing to start/);
+        expect(() => loadConfig()).not.toThrow(/secret/);
+      }
+    );
+  });
+
+  it('allows test mode against a disposable e2e database', () => {
+    withEnv(
+      {
+        ...cleanEnv,
+        DEV_WAYMARK_TEST_MODE: 'dangerous-reset',
+        DEV_WAYMARK_APP_DB_URL: 'sqlite:///:memory:',
+      },
+      () => {
+        expect(loadConfig().testMode).toBe(true);
+      }
+    );
+  });
 
   it('returns defaults when no env vars are set', () => {
     withEnv(cleanEnv, () => {
       const config = loadConfig();
       expect(config.port).toBe(3000);
-      expect(config.sourceDb.adapter).toBe('sqlite');
-      expect(config.sourceDb.url).toBe('sqlite:///:memory:');
-      expect(config.sourceDb.name).toBe('default');
+      expect(config.source.url).toBe('fixtures/golden/bucket');
       expect(config.appDb.adapter).toBe('sqlite');
       expect(config.appDb.url).toBe('sqlite:///dev-waymark-app.sqlite');
-      expect(config.sourceDb.seed).toBe('none');
-    });
-  });
-
-  it('reads DEV_WAYMARK_SOURCE_DB_SEED=golden', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_SEED: 'golden' }, () => {
-      expect(loadConfig().sourceDb.seed).toBe('golden');
-    });
-  });
-
-  it('reads DEV_WAYMARK_SOURCE_DB_SEED=e2e', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_SEED: 'e2e' }, () => {
-      expect(loadConfig().sourceDb.seed).toBe('e2e');
-    });
-  });
-
-  it('rejects unknown DEV_WAYMARK_SOURCE_DB_SEED', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_SEED: 'garbage' }, () => {
-      expect(() => loadConfig()).toThrow();
     });
   });
 
@@ -87,21 +129,10 @@ describe('loadConfig', () => {
     });
   });
 
-  it('reads explicit source DB config', () => {
-    withEnv(
-      {
-        ...cleanEnv,
-        DEV_WAYMARK_SOURCE_DB_ADAPTER: 'postgres',
-        DEV_WAYMARK_SOURCE_DB_URL: 'postgresql://user:pass@localhost:5432/mydb',
-        DEV_WAYMARK_SOURCE_DB_NAME: 'analytics',
-      },
-      () => {
-        const config = loadConfig();
-        expect(config.sourceDb.adapter).toBe('postgres');
-        expect(config.sourceDb.url).toBe('postgresql://user:pass@localhost:5432/mydb');
-        expect(config.sourceDb.name).toBe('analytics');
-      }
-    );
+  it('reads the source URL', () => {
+    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_URL: 's3://bucket/waymark' }, () => {
+      expect(loadConfig().source.url).toBe('s3://bucket/waymark');
+    });
   });
 
   it('reads explicit app DB config', () => {
@@ -119,29 +150,6 @@ describe('loadConfig', () => {
     );
   });
 
-  it('source and app DB can be different adapters', () => {
-    withEnv(
-      {
-        ...cleanEnv,
-        DEV_WAYMARK_SOURCE_DB_ADAPTER: 'redshift',
-        DEV_WAYMARK_SOURCE_DB_URL: 'redshift://user:pass@host:5439/warehouse',
-        DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
-        DEV_WAYMARK_APP_DB_URL: 'sqlite:///dev-waymark-app.sqlite',
-      },
-      () => {
-        const config = loadConfig();
-        expect(config.sourceDb.adapter).toBe('redshift');
-        expect(config.appDb.adapter).toBe('sqlite');
-      }
-    );
-  });
-
-  it('rejects unknown source adapter', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_ADAPTER: 'oracle' }, () => {
-      expect(() => loadConfig()).toThrow();
-    });
-  });
-
   it('rejects unknown app adapter', () => {
     withEnv({ ...cleanEnv, DEV_WAYMARK_APP_DB_ADAPTER: 'mysql' }, () => {
       expect(() => loadConfig()).toThrow();
@@ -153,19 +161,48 @@ describe('source and app DB independence', () => {
   it('source URL and app URL are separate config values', () => {
     withEnv(
       {
-        DEV_WAYMARK_SOURCE_DB_URL: 'sqlite:///source.sqlite',
+        DEV_WAYMARK_SOURCE_URL: 'fixtures/e2e/bucket',
+        DEV_WAYMARK_SOURCE_DB_URL: undefined,
         DEV_WAYMARK_APP_DB_URL: 'sqlite:///app.sqlite',
-        DEV_WAYMARK_SOURCE_DB_ADAPTER: 'sqlite',
         DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
         PORT: undefined,
-        DEV_WAYMARK_SOURCE_DB_NAME: undefined,
       },
       () => {
         const config = loadConfig();
-        expect(config.sourceDb.url).toBe('sqlite:///source.sqlite');
+        expect(config.source.url).toBe('fixtures/e2e/bucket');
         expect(config.appDb.url).toBe('sqlite:///app.sqlite');
-        expect(config.sourceDb.url).not.toBe(config.appDb.url);
+        expect(config.source.url).not.toBe(config.appDb.url);
       }
     );
+  });
+});
+
+describe('resolveSourceUrl', () => {
+  const noWarn = () => {};
+
+  it('defaults to the golden fixture', () => {
+    expect(resolveSourceUrl({}, noWarn)).toBe('fixtures/golden/bucket');
+  });
+
+  it('reads the pre-rename variable, with a warning', () => {
+    const warnings: string[] = [];
+    const url = resolveSourceUrl({ DEV_WAYMARK_SOURCE_DB_URL: 'az://c/w' }, m => warnings.push(m));
+    expect(url).toBe('az://c/w');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('DEV_WAYMARK_SOURCE_URL');
+  });
+
+  it('prefers the new variable over the old one, without a warning', () => {
+    const warnings: string[] = [];
+    const env = { DEV_WAYMARK_SOURCE_URL: 'new', DEV_WAYMARK_SOURCE_DB_URL: 'old' };
+    expect(resolveSourceUrl(env, m => warnings.push(m))).toBe('new');
+    expect(warnings).toEqual([]);
+  });
+
+  it('rejects a database URL without echoing it', () => {
+    const env = { DEV_WAYMARK_SOURCE_DB_URL: 'postgresql://user:secret@host/db' };
+    expect(() => resolveSourceUrl(env, noWarn)).toThrow('not a postgresql database');
+    expect(() => resolveSourceUrl(env, noWarn)).not.toThrow('secret');
+    expect(() => resolveSourceUrl({ DEV_WAYMARK_SOURCE_URL: 'sqlite:///x' }, noWarn)).toThrow();
   });
 });

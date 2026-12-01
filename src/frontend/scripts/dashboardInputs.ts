@@ -6,7 +6,8 @@
 // These are hand-written rather than Zod schemas on purpose: the dashboard
 // bundle has no Zod in it, and these few shapes don't justify adding it. Only
 // types come from src/domain/dateRange.ts, so it stays out of the bundle too.
-import type { DateRange, DateRangePeriod } from '../../domain/dateRange';
+import type { DateRange } from '../../domain/dateRange';
+import type { DateRangePeriod } from '../../schemas/dateRangePeriod';
 
 const PERIODS: readonly DateRangePeriod[] = ['all', 'week', 'month', 'quarter', 'year', 'custom'];
 

@@ -108,8 +108,11 @@ export default [
       'build',
       'public',
       'eslint-rules',
-      'mirror',
-      'src/db/source/goldenSeed.ts',
+      'pipeline/.venv',
+      // devenv's state, including the pipeline's venv when synced from `devenv shell`.
+      '.devenv',
+      // Generated fixture data (scripts/generate-golden-fixture.ts).
+      'fixtures',
       ...getOtherWorktreeIgnores(),
     ],
   },

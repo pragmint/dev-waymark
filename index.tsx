@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';
 import { loadConfig } from './src/config';
-import { createSourceAdapter } from './src/db/source/factory';
+import { DuckdbSourceAdapter } from './src/db/source/duckdb';
 import { initSourceAdapter } from './src/db/source/index';
 import { createAppStateRepo } from './src/db/appState/factory';
 import { initAppStateRepo } from './src/db/appState/index';
 import { entitiesHandler, entitiesExportHandler } from './src/handlers/entitiesHandler';
 import { entityDetailHandler } from './src/handlers/entityDetailHandler';
+import { lineageRawHandler, lineageRowHandler } from './src/handlers/lineageHandler';
 import {
   entityPresetsSaveHandler,
   entityPresetsUpdateHandler,
@@ -49,8 +50,8 @@ import {
 
 const config = loadConfig();
 
-const sourceAdapter = await createSourceAdapter(config.sourceDb, config.testMode);
-await sourceAdapter.validateConnection();
+const sourceAdapter = await DuckdbSourceAdapter.create(config.source.url);
+await sourceAdapter.validate();
 initSourceAdapter(sourceAdapter);
 
 const appStateRepo = createAppStateRepo(config.appDb);
@@ -58,7 +59,9 @@ await appStateRepo.migrate();
 if (config.testMode) {
   // Every e2e run starts with a clean app-state DB. SQLite `:memory:` is
   // already fresh per process; this matters for the devenv Postgres path
-  // where the database persists state across runs.
+  // where the database persists state across runs. loadConfig has already refused
+  // test mode unless the app DB is a disposable per-worker one.
+  console.warn('DEV_WAYMARK_TEST_MODE=dangerous-reset: deleting all app-state data before startup');
   await appStateRepo.truncateData();
 }
 initAppStateRepo(appStateRepo);
@@ -74,6 +77,8 @@ app.post('/entities/presets', entityPresetsSaveHandler);
 app.post('/entities/presets/:id', entityPresetsUpdateHandler);
 app.post('/entities/presets/:id/delete', entityPresetsDeleteHandler);
 app.get('/entities/:id', entityDetailHandler);
+app.get('/lineage/:table/:rowId', lineageRowHandler);
+app.get('/lineage/:table/:rowId/raw', lineageRawHandler);
 
 app.get('/visualizations', dashboardsPageHandler);
 app.post('/visualizations/dashboards', dashboardSaveHandler);

@@ -1,0 +1,3 @@
+description = "One status change per move in a Jira issue's history, from the latest raw version of each issue, with the status groups and categories it moved between and how long the issue sat in the status it left."
+inputs = ["raw.jira_issues", "raw.jira_statuses"]
+entity_type = "ticket_status_change"

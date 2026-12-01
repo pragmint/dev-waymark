@@ -1,0 +1,2 @@
+# The fixtures are dev and test data; the production image never serves them.
+fixtures/

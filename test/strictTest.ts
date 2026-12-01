@@ -1,7 +1,12 @@
 import { test as base, expect } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { Pool } from 'pg';
+import { TEST_MODE_VALUE } from '../src/config';
+import { writeLineageFixture } from '../src/db/source/lineageFixture';
 import { loadE2EEnv } from './e2eEnv';
 
 // Worker-scoped server: each Playwright worker owns its own bun index.tsx
@@ -10,13 +15,16 @@ import { loadE2EEnv } from './e2eEnv';
 
 const BASE_PORT = 4080;
 
-const SQLITE_DEFAULTS: Record<string, string> = {
-  DEV_WAYMARK_TEST_MODE: '1',
-  DEV_WAYMARK_SOURCE_DB_ADAPTER: 'sqlite',
-  DEV_WAYMARK_SOURCE_DB_URL: 'sqlite:///:memory:',
-  DEV_WAYMARK_SOURCE_DB_SEED: 'e2e',
+const APP_DB_DEFAULTS: Record<string, string> = {
+  DEV_WAYMARK_TEST_MODE: TEST_MODE_VALUE,
   DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
   DEV_WAYMARK_APP_DB_URL: 'sqlite:///:memory:',
+};
+
+// The source is always a committed fixture, read-only, so workers share it and .env.e2e can't
+// change it: the e2e one (fixtures/e2e/bucket/) unless a spec picks another `sourceFixture`.
+const E2E_SOURCE: Record<string, string> = {
+  DEV_WAYMARK_SOURCE_URL: resolve('fixtures/e2e/bucket'),
 };
 
 function tryConnect(port: number, timeoutMs: number): Promise<boolean> {
@@ -45,6 +53,8 @@ async function waitForPort(port: number, timeoutMs: number): Promise<void> {
 //   sqlite :memory:  → unchanged (already per-process)
 //   sqlite file      → foo.sqlite → foo-worker-N.sqlite
 //   postgres         → dbname → dbname_worker_N (created by globalSetup.ts)
+// The server's test-mode guard (isDisposableAppDb in src/config.ts) accepts only
+// these shapes, since test mode wipes the DB: keep the two in step.
 export function urlForWorker(url: string, workerIndex: number): string {
   if (url.includes(':memory:')) return url;
   if (url.startsWith('sqlite:///')) {
@@ -58,9 +68,17 @@ export function urlForWorker(url: string, workerIndex: number): string {
   return url;
 }
 
-function envForWorker(workerIndex: number, port: number): NodeJS.ProcessEnv {
-  const merged: Record<string, string> = { ...SQLITE_DEFAULTS, ...loadE2EEnv() };
-  merged.DEV_WAYMARK_SOURCE_DB_URL = urlForWorker(merged.DEV_WAYMARK_SOURCE_DB_URL, workerIndex);
+function envForWorker(
+  workerIndex: number,
+  port: number,
+  source: Record<string, string>
+): NodeJS.ProcessEnv {
+  const merged: Record<string, string> = {
+    ...APP_DB_DEFAULTS,
+    ...loadE2EEnv(),
+    ...E2E_SOURCE,
+    ...source,
+  };
   merged.DEV_WAYMARK_APP_DB_URL = urlForWorker(merged.DEV_WAYMARK_APP_DB_URL, workerIndex);
   return { ...process.env, ...merged, PORT: String(port) };
 }
@@ -73,7 +91,7 @@ const DB_NAME_PATTERN = /^[a-zA-Z0-9_]+$/;
 // worker's postgres databases here, on boot, so any index is self-sufficient.
 // Idempotent (checks pg_database first), so the pre-created indices are no-ops.
 async function ensureWorkerDatabases(env: NodeJS.ProcessEnv): Promise<void> {
-  const urls = [env.DEV_WAYMARK_SOURCE_DB_URL, env.DEV_WAYMARK_APP_DB_URL].filter(
+  const urls = [env.DEV_WAYMARK_APP_DB_URL].filter(
     (url): url is string =>
       !!url && (url.startsWith('postgres://') || url.startsWith('postgresql://'))
   );
@@ -128,12 +146,15 @@ function bufferStream(
   });
 }
 
-async function spawnWorkerServer(workerIndex: number): Promise<{
+async function spawnWorkerServer(
+  workerIndex: number,
+  source: Record<string, string> = {}
+): Promise<{
   baseURL: string;
   stop: () => Promise<void>;
 }> {
   const port = BASE_PORT + workerIndex;
-  const env = envForWorker(workerIndex, port);
+  const env = envForWorker(workerIndex, port, source);
   // A worker restarted after a failure gets a fresh index that globalSetup
   // never provisioned — create its databases before booting the server.
   await ensureWorkerDatabases(env);
@@ -183,21 +204,44 @@ async function spawnWorkerServer(workerIndex: number): Promise<{
   return { baseURL: `http://localhost:${port}`, stop };
 }
 
-type WorkerFixtures = { workerBaseURL: string };
+// A source other than the e2e fixture, chosen per spec with `test.use({ sourceFixture })`.
+// 'lineage' serves a small pipeline run (src/db/source/lineageFixture.ts) through DuckDB.
+export type SourceFixture = 'lineage' | null;
+
+type WorkerFixtures = { workerBaseURL: string; sourceFixture: SourceFixture };
+
+async function prepareSource(
+  fixture: SourceFixture
+): Promise<{ env: Record<string, string>; cleanup: () => void }> {
+  if (fixture !== 'lineage') return { env: {}, cleanup: () => {} };
+  const root = mkdtempSync(join(tmpdir(), 'waymark-e2e-lineage-'));
+  const bucket = await writeLineageFixture(root);
+  return {
+    env: {
+      DEV_WAYMARK_SOURCE_URL: bucket,
+    },
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
 
 // Wrapper around Playwright's `test` that:
 //   - boots a per-worker webServer (fixes cross-worker DB contamination)
 //   - fails the test on any uncaught page-level error (default fixture
 //     silently swallows these)
 export const test = base.extend<Record<string, never>, WorkerFixtures>({
+  sourceFixture: [null, { scope: 'worker', option: true }],
   workerBaseURL: [
-    // eslint-disable-next-line no-empty-pattern
-    async ({}, use, workerInfo) => {
-      const server = await spawnWorkerServer(workerInfo.workerIndex);
+    async ({ sourceFixture }, use, workerInfo) => {
+      const source = await prepareSource(sourceFixture);
+      const server = await spawnWorkerServer(workerInfo.workerIndex, source.env).catch(err => {
+        source.cleanup();
+        throw err;
+      });
       try {
         await use(server.baseURL);
       } finally {
         await server.stop();
+        source.cleanup();
       }
     },
     { scope: 'worker' },

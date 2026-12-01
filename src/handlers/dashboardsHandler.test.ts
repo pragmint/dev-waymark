@@ -1,6 +1,7 @@
-import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
+import { describe, expect, it, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import { Hono } from 'hono';
-import { SqliteSourceAdapter } from '../db/source/sqlite';
+import type { DuckdbSourceAdapter } from '../db/source/duckdb';
+import { createTestSource } from '../db/source/testSource';
 import { initSourceAdapter } from '../db/source/index';
 import { SqliteAppStateRepository } from '../db/appState/sqlite';
 import type { AppStateRepository } from '../db/appState/repository';
@@ -58,7 +59,7 @@ function buildApp() {
 }
 
 describe('dashboard card cache invalidation', () => {
-  let sourceAdapter: SqliteSourceAdapter;
+  let sourceAdapter: DuckdbSourceAdapter;
   let appRepo: SqliteAppStateRepository;
   let app: Hono;
   let dashboardId: number;
@@ -66,15 +67,21 @@ describe('dashboard card cache invalidation', () => {
   let presetId: number;
   let getVisualizationCalls: { calls: number };
 
+  beforeAll(async () => {
+    sourceAdapter = await createTestSource({
+      entities: [{ id: 1, name: 'E-1', type: 'ticket' }],
+      metadata: [
+        { entity_id: 1, key: 'date_field', value: '2024-01-01T00:00:00Z', value_type: 'date' },
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await sourceAdapter.close();
+  });
+
   beforeEach(async () => {
-    sourceAdapter = new SqliteSourceAdapter(':memory:', true);
     initSourceAdapter(sourceAdapter);
-    await sourceAdapter.execute(
-      `INSERT INTO entities (id, name, type) VALUES (1, 'E-1', 'ticket')`
-    );
-    await sourceAdapter.execute(
-      `INSERT INTO entity_metadata (entity_id, key, value, value_type) VALUES (1, 'date_field', '2024-01-01T00:00:00Z', 'date')`
-    );
 
     appRepo = new SqliteAppStateRepository(':memory:');
     await appRepo.migrate();
@@ -97,7 +104,6 @@ describe('dashboard card cache invalidation', () => {
   });
 
   afterEach(async () => {
-    await sourceAdapter.close();
     await appRepo.close();
   });
 

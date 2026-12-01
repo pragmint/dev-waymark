@@ -1,0 +1,8 @@
+description = "Each pull request's issue type, from the tickets it mentions: their issue type when they all share one, otherwise Mixed, added to the change as metadata."
+inputs = [
+  "entities[type=ticket_change_link]",
+  "entity_metadata[entity_type=ticket_change_link]",
+  "entities[type=ticket]",
+  "entity_metadata[entity_type=ticket]",
+]
+adds_to = "change"

@@ -1,27 +1,16 @@
 import { z } from 'zod';
 
-const SourceDbAdapterSchema = z.enum(['sqlite', 'postgres', 'redshift']);
 const AppDbAdapterSchema = z.enum(['sqlite', 'postgres']);
-const SourceDbSeedSchema = z.enum(['none', 'golden', 'e2e']);
 
 const ConfigSchema = z.object({
   port: z.number(),
-  // Enables the e2e test harness: truncates the app-state DB at boot and mounts
-  // the /test/* seeding endpoints Playwright uses. Has no effect on the source
-  // DB — that's controlled entirely by sourceDb.seed.
+  // DESTRUCTIVE. Enables the e2e test harness: deletes every preset, visualization,
+  // dashboard and waymark in the app-state DB at boot, and mounts the /test/* seeding
+  // endpoints Playwright uses. Refused unless the app DB is disposable (see
+  // isDisposableAppDb). Has no effect on the source.
   testMode: z.boolean(),
-  sourceDb: z.object({
-    adapter: SourceDbAdapterSchema,
-    url: z.string().min(1),
-    name: z.string(),
-    // Which dataset (if any) Dev Waymark installs into the source DB on boot.
-    //   'none'   — treat the source as prod-style; never touch its schema or rows.
-    //   'golden' — apply schema, truncate rows, load the full golden dataset.
-    //   'e2e'    — apply schema, truncate rows, load the compact e2e dataset.
-    // Any non-'none' value TRUNCATES the source on every start — never point at
-    // a real source DB.
-    seed: SourceDbSeedSchema,
-  }),
+  // A pipeline snapshot, read through DuckDB (src/db/source/duckdb.ts).
+  source: z.object({ url: z.string().min(1) }),
   appDb: z.object({
     adapter: AppDbAdapterSchema,
     url: z.string().min(1),
@@ -29,9 +18,10 @@ const ConfigSchema = z.object({
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
-export type SourceDbAdapter = z.infer<typeof SourceDbAdapterSchema>;
+
+/** The golden fixture: what `bun dev` reads when no source is configured. */
+export const DEFAULT_SOURCE_URL = 'fixtures/golden/bucket';
 export type AppDbAdapter = z.infer<typeof AppDbAdapterSchema>;
-export type SourceDbSeed = z.infer<typeof SourceDbSeedSchema>;
 
 /**
  * Parse a sqlite:// URL to the path that Bun's SQLite driver expects.
@@ -44,33 +34,94 @@ export function parseSqliteUrl(url: string): string {
   return url;
 }
 
+// The source used to be any of several databases, named by these settings.
+const LEGACY_SOURCE_URL_VAR = 'DEV_WAYMARK_SOURCE_DB_URL';
+const DATABASE_URL = /^(sqlite|postgres|postgresql|redshift|mysql):/i;
+
+/**
+ * The snapshot to read: `DEV_WAYMARK_SOURCE_URL`, else the pre-rename `DEV_WAYMARK_SOURCE_DB_URL`
+ * (with a warning), else the golden fixture. Paths are relative to the working directory, so the
+ * default only resolves from the repo root. A database URL left in an old .env fails here, with
+ * a message, rather than as a DuckDB error at startup.
+ */
+export function resolveSourceUrl(
+  env: Record<string, string | undefined>,
+  warn: (message: string) => void = console.warn
+): string {
+  const legacy = env[LEGACY_SOURCE_URL_VAR];
+  if (!env.DEV_WAYMARK_SOURCE_URL && legacy) {
+    warn(`${LEGACY_SOURCE_URL_VAR} is deprecated; rename it to DEV_WAYMARK_SOURCE_URL.`);
+  }
+  const url = env.DEV_WAYMARK_SOURCE_URL || legacy || DEFAULT_SOURCE_URL;
+  const scheme = DATABASE_URL.exec(url)?.[1];
+  if (scheme) {
+    // Name only the scheme: a database URL can carry a password.
+    throw new Error(
+      `The source must be a pipeline snapshot (a folder, s3:// or az:// URL), not a ${scheme} ` +
+        'database: the source is always read through DuckDB. See .env.example.'
+    );
+  }
+  return url;
+}
+
+/**
+ * The only value of DEV_WAYMARK_TEST_MODE that turns test mode on. It names what test mode does,
+ * so nobody sets it thinking it is a harmless flag.
+ */
+export const TEST_MODE_VALUE = 'dangerous-reset';
+
+/**
+ * Whether the app DB is one the e2e harness created for a single worker, and so safe for test
+ * mode to wipe. These are exactly the shapes `urlForWorker` in test/strictTest.ts produces:
+ *   sqlite   :memory:                 (fresh per process)
+ *   sqlite   …-worker-N.sqlite        (per-worker file)
+ *   postgres …/<name>_worker_N        (per-worker database)
+ * Anything else, like the dev SQLite file or a shared, staging or production Postgres, is not.
+ */
+export function isDisposableAppDb(adapter: AppDbAdapter, url: string): boolean {
+  if (adapter === 'sqlite') {
+    const path = parseSqliteUrl(url);
+    return path === ':memory:' || /-worker-\d+\.sqlite$/.test(path);
+  }
+  try {
+    return /_worker_\d+$/.test(new URL(url).pathname.slice(1));
+  } catch {
+    return false;
+  }
+}
+
 export function loadConfig(): Config {
   const port = parseInt(process.env.PORT ?? '3000', 10);
 
-  // Source DB — default to in-memory SQLite when no source is configured.
-  // Dev Waymark never migrates a source database; the schema must already
-  // exist (see src/db/source/schema.ts) unless DEV_WAYMARK_SOURCE_DB_SEED opts
-  // into schema management.
-  const rawSourceAdapter = process.env.DEV_WAYMARK_SOURCE_DB_ADAPTER ?? 'sqlite';
-  const sourceUrl = process.env.DEV_WAYMARK_SOURCE_DB_URL ?? 'sqlite:///:memory:';
-  const sourceName = process.env.DEV_WAYMARK_SOURCE_DB_NAME ?? 'default';
-  const sourceSeed = process.env.DEV_WAYMARK_SOURCE_DB_SEED ?? 'none';
+  const sourceUrl = resolveSourceUrl(process.env);
 
   // App state DB — default to local sqlite when not configured
   const rawAppAdapter = process.env.DEV_WAYMARK_APP_DB_ADAPTER ?? 'sqlite';
   const appUrl = process.env.DEV_WAYMARK_APP_DB_URL ?? 'sqlite:///dev-waymark-app.sqlite';
 
-  const testMode = process.env.DEV_WAYMARK_TEST_MODE === '1';
+  const rawTestMode = process.env.DEV_WAYMARK_TEST_MODE;
+  if (rawTestMode !== undefined && rawTestMode !== '' && rawTestMode !== TEST_MODE_VALUE) {
+    // Fail rather than quietly run without test mode, so a stale `=1` is caught.
+    throw new Error(
+      `DEV_WAYMARK_TEST_MODE must be unset or "${TEST_MODE_VALUE}" (it wipes the app-state DB), ` +
+        `not "${rawTestMode}".`
+    );
+  }
+  const testMode = rawTestMode === TEST_MODE_VALUE;
+  if (testMode && !isDisposableAppDb(AppDbAdapterSchema.parse(rawAppAdapter), appUrl)) {
+    // Don't echo the URL: a Postgres URL can carry a password.
+    throw new Error(
+      `Refusing to start: DEV_WAYMARK_TEST_MODE=${TEST_MODE_VALUE} deletes all app-state data (presets, ` +
+        'visualizations, dashboards, waymarks) at boot, and DEV_WAYMARK_APP_DB_URL is not a ' +
+        'disposable e2e database (sqlite :memory:, *-worker-N.sqlite, or a postgres ' +
+        '*_worker_N database). Unset DEV_WAYMARK_TEST_MODE, or run e2e through `bun test:e2e`.'
+    );
+  }
 
   return ConfigSchema.parse({
     port,
     testMode,
-    sourceDb: {
-      adapter: rawSourceAdapter,
-      url: sourceUrl,
-      name: sourceName,
-      seed: sourceSeed,
-    },
+    source: { url: sourceUrl },
     appDb: { adapter: rawAppAdapter, url: appUrl },
   });
 }
