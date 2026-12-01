@@ -256,7 +256,7 @@ export function resolveVizDateField(config: VisualizationConfig): string | null 
 // ── Filter-node construction ──────────────────────────────────────────────────
 //
 // gte uses YYYY-MM-DD so it matches entities stored as bare dates AND as full
-// ISO timestamps under SQLite's lex comparison (same convention as bucketRange
+// ISO timestamps under lexicographic comparison (same convention as bucketRange
 // in chartDataBuilder).
 
 function toGteValue(d: Date): string {

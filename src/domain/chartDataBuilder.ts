@@ -119,7 +119,7 @@ export function bucketDate(dateStr: string, bucket: TimeBucket): string | null {
 
 // Inverse of bucketDate: given a bucket label, return the [gte, lte] string
 // bounds that match every entity falling into that bucket. Bounds are chosen
-// to compare correctly under SQLite's lexicographic string comparison, which
+// to compare correctly under lexicographic string comparison, which
 // is how MetaFilter gte/lte operate on date values (see entityRepository).
 //
 // gte uses the bucket prefix (e.g. "2024-01" for month) so bare values like

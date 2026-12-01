@@ -167,7 +167,7 @@ and found no reference to them in `_fields`.
 On a fresh clone, run `bun install` and `bun b` once first:
 
 ```sh
-DEV_WAYMARK_SOURCE_DB_ADAPTER=duckdb DEV_WAYMARK_SOURCE_DB_URL=/tmp/waymark-bucket bun dev
+DEV_WAYMARK_SOURCE_DB_URL=/tmp/waymark-bucket bun dev
 ```
 
 Next, the [job registry](#job-registry) runs the same jobs from the bucket instead of this repo.
@@ -515,9 +515,7 @@ at startup; restart it to pick up a newer one. A manifest URL
 (`<bucket>/snapshots/<id>.json`) pins one snapshot instead.
 
 ```sh
-DEV_WAYMARK_SOURCE_DB_ADAPTER=duckdb \
-DEV_WAYMARK_SOURCE_DB_URL=/tmp/waymark-bucket \
-bun dev
+DEV_WAYMARK_SOURCE_DB_URL=/tmp/waymark-bucket bun dev
 ```
 
 Then open `/lineage/<table>/<_row_id>` to see a row and the rows it was built from, and follow the

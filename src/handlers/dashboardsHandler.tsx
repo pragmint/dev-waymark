@@ -329,9 +329,8 @@ async function buildCardUncached(
 }
 
 // Short-TTL cache over buildCardUncached — the dominant remaining cost on a
-// multi-chart dashboard, since bun:sqlite queries run synchronously on the
-// single JS thread and don't overlap across the Promise.all over cards, so
-// wall time scales with chart count. App state (visualizations, presets,
+// multi-chart dashboard, whose source queries and chart building repeat for
+// every card on every load. App state (visualizations, presets,
 // waymarks) is mutable at runtime — unlike the read-only source db — so this
 // cache is invalidated in full (see invalidateCardCache) whenever any of
 // those are written, rather than relying on the TTL alone to bound staleness.

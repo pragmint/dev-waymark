@@ -18,7 +18,6 @@ WORKDIR /app
 #   - GHA: no .env exists in the checked-out repo, so the workflow passes
 #     these as --build-arg, sourced from the org's secrets/variables. If no
 #     .env was copied in, synthesize one from the args instead.
-ARG DEV_WAYMARK_SOURCE_DB_ADAPTER=""
 ARG DEV_WAYMARK_SOURCE_DB_URL=""
 ARG DEV_WAYMARK_APP_DB_ADAPTER=""
 ARG DEV_WAYMARK_APP_DB_URL=""
@@ -29,9 +28,15 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 COPY .env* ./dist/
 
+# The source can live in S3 or Azure, which DuckDB reads through extensions it would otherwise
+# download on first use (aws resolves the S3 credential chain, see duckdbStorage.ts). Install
+# them into the image so startup never needs extensions.duckdb.org.
+RUN bun -e "import { DuckDBInstance } from '@duckdb/node-api'; \
+      const c = await (await DuckDBInstance.create(':memory:')).connect(); \
+      for (const e of ['httpfs', 'aws', 'azure']) await c.run('INSTALL ' + e);"
+
 RUN if [ ! -f ./dist/.env ]; then \
       { \
-        echo "DEV_WAYMARK_SOURCE_DB_ADAPTER=$DEV_WAYMARK_SOURCE_DB_ADAPTER"; \
         echo "DEV_WAYMARK_SOURCE_DB_URL=$DEV_WAYMARK_SOURCE_DB_URL"; \
         echo "DEV_WAYMARK_APP_DB_ADAPTER=$DEV_WAYMARK_APP_DB_ADAPTER"; \
         echo "DEV_WAYMARK_APP_DB_URL=$DEV_WAYMARK_APP_DB_URL"; \

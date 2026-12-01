@@ -8,25 +8,25 @@
 - **`bun b`** — Build frontend assets (JS + CSS to `public/`)
 - **`bun b:prod`** — Production build (bundles server + assets to `dist/`)
 - **`bun test`** — Run unit tests (Bun test runner, searches `./src`)
-- **`bun test:e2e`** — Run Playwright E2E tests (requires server on :3000)
+- **`bun test:e2e`** — Run Playwright E2E tests (starts its own servers; no `bun dev` needed)
 - **`bun check:pipeline`** — Pipeline tests (`uv run pytest`, container `bun test`) for staged `pipeline/` changes
 
 Unit tests live alongside source files as `*.test.ts`. Run a single file with `bun test path/to/file.test.ts`.
 
 ## Architecture
 
-Server-side rendered web app: **Hono** + **Bun**, JSX templating, no client-side framework. Browses and filters engineering entities stored in SQLite.
+Server-side rendered web app: **Hono** + **Bun**, JSX templating, no client-side framework. Browses and filters engineering entities from a pipeline snapshot (Parquet, read through DuckDB).
 
 ### Data flow
 
 ```
-SQLite → Repository (entityRepository) → Queries → Handlers → Page Components → HTML
+Parquet snapshot → DuckDB source adapter → Repository (entityRepository) → Queries → Handlers → Page Components → HTML
 ```
 
 ### Layer responsibilities
 
 - **`index.tsx`** — Entry point. Route definitions, middleware, error handler. Imperative shell — all I/O wiring here.
-- **`src/db/`** — SQLite client, migrations, and entity repository. All database access goes through here.
+- **`src/db/`** — The read-only DuckDB source adapter (`source/`), the entity and lineage repositories, and the app-state store (`appState/`, SQLite or Postgres, with migrations). All database access goes through here.
 - **`src/handlers/`** — Thin route handlers: query the repository, call domain functions, render a Page component. No business logic.
 - **`src/domain/`** — Pure business logic: entity queries and date parsing.
 - **`src/schemas/`** — Shared Zod schemas and inferred types.
@@ -48,7 +48,12 @@ Any new visualization template must work across every `DateRangePeriod` (`all`, 
 
 ### Data sources
 
-Data is stored in a SQLite database (`dev-waymark.sqlite`) and accessed exclusively via `src/db/entityRepository.ts`.
+Two stores, kept apart:
+
+- **Source** (read-only): a pipeline snapshot of Parquet files, opened by `src/db/source/duckdb.ts` from `DEV_WAYMARK_SOURCE_DB_URL` (a local folder, `s3://` or `az://`; defaults to `fixtures/golden/bucket/`). Entities are read only through `src/db/entityRepository.ts`, lineage through `src/db/lineageRepository.ts`. Waymark never writes to it.
+- **App state** (visualizations, presets, waymarks): SQLite by default (`dev-waymark-app.sqlite`), or Postgres via `DEV_WAYMARK_APP_DB_ADAPTER`/`DEV_WAYMARK_APP_DB_URL`. Accessed through `src/db/appState/`.
+
+Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e2e reads the committed `fixtures/e2e/bucket/`.
 
 ## Hooks
 

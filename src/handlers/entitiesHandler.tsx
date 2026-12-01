@@ -163,11 +163,7 @@ export async function entitiesExportHandler(c: Context) {
 
   // Not scoped by `keys` here: CSV export always wants every metadata key the
   // type has (metadataKeys already *is* the full set), so a keys filter would
-  // add zero selectivity — and on SQLite, combining a large `entity_id IN`
-  // list with a `key IN` list of every key for the type sends the planner
-  // down a full-table-scan plan instead of the entity_id index (confirmed via
-  // EXPLAIN QUERY PLAN against a 150k-row / 60-key load-test dataset: ~27s
-  // per 2000-row batch with the keys filter vs. ~170ms without it).
+  // add zero selectivity, only extra work per batch.
   const limitParam = c.req.query('limit');
   if (limitParam !== undefined) {
     const limit = parsePositiveInt(limitParam, EXPORT_BATCH_SIZE);

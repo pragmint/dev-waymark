@@ -81,8 +81,7 @@ function rangeSql(
     return { sql: `e.${entityField.column} ${cmp} ?`, params: [value] };
   }
   // Only include the numeric-cast branch when the bound parses as a finite
-  // number — otherwise `CAST('2024-01-05' AS REAL)` errors in Postgres
-  // (SQLite silently coerces to 0/2024, but that's meaningless anyway).
+  // number — comparing a number column against a date-like bound is meaningless.
   // The cast sits in a CASE because AND does not guarantee evaluation order:
   // DuckDB casts non-number values first and errors without it.
   const numeric = Number(value);
@@ -262,7 +261,7 @@ const CACHE_TTL_MS = 30_000;
 const CACHE_MAX_ENTRIES = 300;
 
 // Keyed by adapter identity (not a module-level singleton) so each adapter —
-// each test's fresh in-memory database, or a real long-lived process adapter
+// each test's own source, or the process's long-lived one
 // — gets its own isolated cache. A shared cache keyed only on tree+options
 // would leak results across unrelated adapters/tests.
 const cachesByAdapter = new WeakMap<
