@@ -1,0 +1,2 @@
+# The golden fixture is dev and test data; the production image never serves it.
+fixtures/

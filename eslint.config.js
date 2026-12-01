@@ -113,6 +113,8 @@ export default [
       // devenv's state, including the pipeline's venv when synced from `devenv shell`.
       '.devenv',
       'src/db/source/goldenSeed.ts',
+      // Generated golden fixture data (scripts/generate-golden-fixture.ts).
+      'fixtures/golden',
       ...getOtherWorktreeIgnores(),
     ],
   },

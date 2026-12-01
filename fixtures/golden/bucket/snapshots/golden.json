@@ -1,0 +1,96 @@
+{
+  "version": 2,
+  "snapshot": "golden",
+  "extract": "20260605T020000Z",
+  "tables": {
+    "raw.jira_issues": {
+      "files": [
+        "raw/jira_issues/20260605T020000Z.1780624800.000000.89cadae655.parquet"
+      ]
+    },
+    "raw.jira_statuses": {
+      "files": [
+        "raw/jira_statuses/20260605T020000Z.1780624800.000000.ab57d2d55d.parquet"
+      ]
+    },
+    "raw.jira_sprints": {
+      "files": [
+        "raw/jira_sprints/20260605T020000Z.1780624800.000000.df3942dc07.parquet"
+      ]
+    },
+    "raw.jira_sprint_issues": {
+      "files": [
+        "raw/jira_sprint_issues/20260605T020000Z.1780624800.000000.8bb566a9ee.parquet"
+      ]
+    },
+    "raw.github_pulls": {
+      "files": [
+        "raw/github_pulls/20260605T020000Z.1780624800.000000.98a55f9ff3.parquet"
+      ]
+    },
+    "raw.github_pull_details": {
+      "files": [
+        "raw/github_pull_details/20260605T020000Z.1780624800.000000.ed7d6c81a4.parquet"
+      ]
+    },
+    "raw.github_pull_commits": {
+      "files": [
+        "raw/github_pull_commits/20260605T020000Z.1780624800.000000.8a481afcb0.parquet"
+      ]
+    },
+    "raw.github_reviews": {
+      "files": [
+        "raw/github_reviews/20260605T020000Z.1780624800.000000.a1f3ead5fd.parquet"
+      ]
+    },
+    "raw.github_pull_events": {
+      "files": [
+        "raw/github_pull_events/20260605T020000Z.1780624800.000000.933b990b0a.parquet"
+      ]
+    },
+    "entities": {
+      "files": [
+        "tables/entities/golden.jira_tickets.parquet",
+        "tables/entities/golden.pull_requests.parquet",
+        "tables/entities/golden.wip_snapshots.parquet"
+      ],
+      "parts": {
+        "jira_tickets": "tables/entities/golden.jira_tickets.parquet",
+        "pull_requests": "tables/entities/golden.pull_requests.parquet",
+        "wip_snapshots": "tables/entities/golden.wip_snapshots.parquet"
+      }
+    },
+    "entity_metadata": {
+      "files": [
+        "tables/entity_metadata/golden.jira_tickets.parquet",
+        "tables/entity_metadata/golden.pr_commits.parquet",
+        "tables/entity_metadata/golden.pr_drafts.parquet",
+        "tables/entity_metadata/golden.pr_merge_to_main.parquet",
+        "tables/entity_metadata/golden.pr_resolution.parquet",
+        "tables/entity_metadata/golden.pr_reviews.parquet",
+        "tables/entity_metadata/golden.pr_ticket_links.parquet",
+        "tables/entity_metadata/golden.pull_requests.parquet",
+        "tables/entity_metadata/golden.ticket_github_rollup.parquet",
+        "tables/entity_metadata/golden.ticket_lead_time.parquet",
+        "tables/entity_metadata/golden.ticket_sprints.parquet",
+        "tables/entity_metadata/golden.ticket_status_times.parquet",
+        "tables/entity_metadata/golden.wip_snapshots.parquet"
+      ],
+      "parts": {
+        "jira_tickets": "tables/entity_metadata/golden.jira_tickets.parquet",
+        "pr_commits": "tables/entity_metadata/golden.pr_commits.parquet",
+        "pr_drafts": "tables/entity_metadata/golden.pr_drafts.parquet",
+        "pr_merge_to_main": "tables/entity_metadata/golden.pr_merge_to_main.parquet",
+        "pr_resolution": "tables/entity_metadata/golden.pr_resolution.parquet",
+        "pr_reviews": "tables/entity_metadata/golden.pr_reviews.parquet",
+        "pr_ticket_links": "tables/entity_metadata/golden.pr_ticket_links.parquet",
+        "pull_requests": "tables/entity_metadata/golden.pull_requests.parquet",
+        "ticket_github_rollup": "tables/entity_metadata/golden.ticket_github_rollup.parquet",
+        "ticket_lead_time": "tables/entity_metadata/golden.ticket_lead_time.parquet",
+        "ticket_sprints": "tables/entity_metadata/golden.ticket_sprints.parquet",
+        "ticket_status_times": "tables/entity_metadata/golden.ticket_status_times.parquet",
+        "wip_snapshots": "tables/entity_metadata/golden.wip_snapshots.parquet"
+      }
+    }
+  }
+}
