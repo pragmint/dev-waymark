@@ -151,9 +151,9 @@ Every test server reads the committed e2e snapshot in `fixtures/e2e/bucket/`; th
 cp .env.e2e.example .env.e2e
 ```
 
-When `.env.e2e` puts the app DB on Postgres, `test/globalSetup.ts` runs `devenv up -d` if the Postgres port isn't already listening and waits for it to accept connections. `test/globalTeardown.ts` calls `devenv processes down` — but only when this run was the one that started devenv (tracked via a `.devenv-e2e-owned` marker file). If your `bun dev` session already has devenv running, e2e reuses it and leaves it alone at the end.
+The example keeps the app DB in in-memory SQLite. To run e2e against Postgres instead, switch to the Postgres block in `.env.e2e`. Then `test/globalSetup.ts` runs `devenv up -d` if the Postgres port isn't already listening and waits for it to accept connections. `test/globalTeardown.ts` calls `devenv processes down` — but only when this run was the one that started devenv (tracked via a `.devenv-e2e-owned` marker file). If your `bun dev` session already has devenv running, e2e reuses it and leaves it alone at the end.
 
-To run without devenv, comment out the Postgres block in `.env.e2e`; the defaults in `test/strictTest.ts` use in-memory SQLite and globalSetup skips the devenv lifecycle entirely.
+With SQLite, globalSetup skips the devenv lifecycle entirely.
 
 ## Architecture
 
