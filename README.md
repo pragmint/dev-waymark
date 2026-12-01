@@ -61,7 +61,7 @@ Dev Waymark never writes to the source. Its test data comes as committed pipelin
 [`pipeline/`](pipeline/README.md) is a separate Python project that extracts GitHub and Jira and builds the `entities` and `entity_metadata` tables as Parquet snapshots in a bucket, with row-level lineage back to the raw records. Point the DuckDB adapter at the bucket to read it:
 
 ```bash
-DEV_WAYMARK_SOURCE_DB_ADAPTER=duckdb DEV_WAYMARK_SOURCE_DB_URL=/tmp/waymark-bucket bun dev
+DEV_WAYMARK_SOURCE_DB_URL=/tmp/waymark-bucket bun dev
 ```
 
 Lineage pages live at `/lineage/<table>/<_row_id>`. Start with the pipeline's [quick start](pipeline/README.md#quick-start); [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md) defines the tables it writes.
@@ -82,16 +82,16 @@ With no source configured, `bun dev` reads the golden dataset: a committed pipel
 
 After changing either's values or `src/db/source/goldenFixture/`, regenerate both with `bun scripts/generate-golden-fixture.ts` and commit the result. `bun test` fails while a committed snapshot is stale.
 
-### Running against Postgres locally
+### Running the app-state database on Postgres locally
 
-`devenv.nix` declares a single Postgres 16 instance on port `5433` with four databases pre-created: `waymark_source` / `waymark_app` (for `bun dev`) and `waymark_source_e2e` / `waymark_app_e2e` (for `bun test:e2e`). Isolation between the two workflows is by database name, not by process, so both can run simultaneously against the same devenv session.
+The app-state database defaults to SQLite; Postgres is optional. `devenv.nix` declares a single Postgres 16 instance on port `5433` with two databases pre-created: `waymark_app` (for `bun dev`) and `waymark_app_e2e` (for `bun test:e2e`, which adds a `_worker_N` copy per Playwright worker). Isolation between the two workflows is by database name, not by process, so both can run simultaneously against the same devenv session.
 
 ```bash
 devenv up -d      # background postgres via process-compose
 bun dev
 ```
 
-The connection URLs are set in `.env` (see `.env.example`). App-state migrations run automatically at startup, so `bun migrate` is not required.
+The connection URL is set in `.env` (see `.env.example`, Example B). App-state migrations run automatically at startup, so `bun migrate` is not required.
 
 Stop the devenv processes with `devenv processes down` when you're done for the day. Nix and devenv must be installed — see [devenv.sh](https://devenv.sh/getting-started/) for platform install instructions.
 
@@ -145,15 +145,15 @@ bun test:e2e -- path/to/spec.ts -g "test name pattern"
 
 Playwright starts its own server on port `4080` — don't start `bun dev` first.
 
-The webServer environment is loaded from `.env.e2e` (gitignored) if present, layered on top of an in-memory SQLite fallback so behavior is unchanged when the file is absent. Copy the example to customise:
+Every test server reads the committed e2e snapshot in `fixtures/e2e/bucket/`; that isn't configurable. The app-state database is: the webServer environment is loaded from `.env.e2e` (gitignored) if present, layered on top of an in-memory SQLite app DB so behavior is unchanged when the file is absent. Copy the example to customise:
 
 ```bash
 cp .env.e2e.example .env.e2e
 ```
 
-When `.env.e2e` uses the Postgres adapter, `test/globalSetup.ts` runs `devenv up -d` if the Postgres port isn't already listening and waits for it to accept connections. `test/globalTeardown.ts` calls `devenv processes down` — but only when this run was the one that started devenv (tracked via a `.devenv-e2e-owned` marker file). If your `bun dev` session already has devenv running, e2e reuses it and leaves it alone at the end.
+When `.env.e2e` puts the app DB on Postgres, `test/globalSetup.ts` runs `devenv up -d` if the Postgres port isn't already listening and waits for it to accept connections. `test/globalTeardown.ts` calls `devenv processes down` — but only when this run was the one that started devenv (tracked via a `.devenv-e2e-owned` marker file). If your `bun dev` session already has devenv running, e2e reuses it and leaves it alone at the end.
 
-To run without devenv, comment out the Postgres block in `.env.e2e`; the fallback in `playwright.config.ts` uses in-memory SQLite and globalSetup skips the devenv lifecycle entirely.
+To run without devenv, comment out the Postgres block in `.env.e2e`; the defaults in `test/strictTest.ts` use in-memory SQLite and globalSetup skips the devenv lifecycle entirely.
 
 ## Architecture
 
