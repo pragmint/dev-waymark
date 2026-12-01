@@ -1,4 +1,5 @@
 import type { EntityWithMetadata } from '../schemas/entity';
+import type { GroupedSeries, SeriesGroup, SeriesMetric, SeriesQuery } from '../schemas/chartSeries';
 import { makeLeaf } from '../schemas/filterTree';
 import type { FilterNode } from '../schemas/filterTree';
 import type {
@@ -537,32 +538,34 @@ function resolveUnitLabel(config: VisualizationConfig): string | undefined {
   return undefined;
 }
 
-function sortGroupLabels(groups: Map<string, number[]>, config: VisualizationConfig): string[] {
-  if (config.xAxis?.timeBucket) {
-    return Array.from(groups.keys()).sort((a, b) => a.localeCompare(b));
-  }
-  return sortCategoricalLabels(groups, config);
+function sortGroupLabels(
+  labels: string[],
+  valueByLabel: Map<string, number>,
+  config: VisualizationConfig
+): string[] {
+  if (config.xAxis?.timeBucket) return [...labels].sort((a, b) => a.localeCompare(b));
+  return sortCategoricalLabels(labels, valueByLabel, config);
 }
 
+// Equal values fall back to label order: the source returns groups in no
+// particular order, so the tie-break must not depend on it.
 function sortCategoricalLabels(
-  groups: Map<string, number[]>,
+  labels: string[],
+  valueByLabel: Map<string, number>,
   config: VisualizationConfig
 ): string[] {
   const sortBy = config.category?.sortBy ?? 'value_desc';
-  const fn = config.aggregation.function;
-  const aggMap = new Map<string, number>();
-  for (const [k, vals] of groups) aggMap.set(k, aggregate(vals, fn));
-  const labels = Array.from(groups.keys());
-  return labels.sort((a, b) => {
+  const valueOf = (label: string) => valueByLabel.get(label) ?? 0;
+  return [...labels].sort((a, b) => {
     switch (sortBy) {
       case 'label_asc':
         return a.localeCompare(b);
       case 'label_desc':
         return b.localeCompare(a);
       case 'value_asc':
-        return (aggMap.get(a) ?? 0) - (aggMap.get(b) ?? 0);
+        return valueOf(a) - valueOf(b) || a.localeCompare(b);
       case 'value_desc':
-        return (aggMap.get(b) ?? 0) - (aggMap.get(a) ?? 0);
+        return valueOf(b) - valueOf(a) || a.localeCompare(b);
     }
   });
 }
@@ -587,51 +590,92 @@ function buildExclusionWarning(count: number, config: VisualizationConfig): stri
   return `${count} ${noun} excluded because they were missing required fields: ${keys.join(', ')}.`;
 }
 
-// ── Chart data builder ────────────────────────────────────────────────────────
+// ── Grouped series ────────────────────────────────────────────────────────────
 
-function computeMainSeries(
+// The source computes a chart's grouped series in SQL (entityRepository's
+// aggregateSeries) from this query. groupEntities is the same computation over
+// loaded entities: the reference the SQL is tested against.
+export function seriesQueryFor(config: VisualizationConfig): SeriesQuery {
+  return {
+    group: seriesGroupFor(config),
+    metric: seriesMetricFor(config),
+    aggregation: config.aggregation.function,
+    scale: metricScale(config),
+  };
+}
+
+function seriesGroupFor(config: VisualizationConfig): SeriesGroup {
+  if (config.xAxis?.timeBucket) {
+    return { kind: 'timeBucket', key: config.xAxis.metadataKey, bucket: config.xAxis.timeBucket };
+  }
+  if (config.category) return { kind: 'category', key: config.category.metadataKey };
+  return { kind: 'none' };
+}
+
+function seriesMetricFor(config: VisualizationConfig): SeriesMetric {
+  if (config.aggregation.function === 'count') return { kind: 'count' };
+  const derived = config.derivedMetric;
+  if (derived?.type === 'duration') {
+    return { kind: 'duration', startKey: derived.startMetadataKey, endKey: derived.endMetadataKey };
+  }
+  if (derived?.type === 'sum') return { kind: 'sum', keys: derived.metadataKeys };
+  if (config.yAxis) return { kind: 'number', key: config.yAxis.metadataKey };
+  return { kind: 'none' };
+}
+
+// Every step from a raw value to the plotted one multiplies by a positive
+// constant, so one factor covers them. A duration's raw value is in seconds.
+function metricScale(config: VisualizationConfig): number {
+  const secondsToUnit =
+    config.derivedMetric?.type === 'duration'
+      ? convertUnit(1, 'seconds', config.derivedMetric.unit)
+      : 1;
+  return secondsToUnit * transformMeasureValue(1, config);
+}
+
+export function groupEntities(
   entities: EntityWithMetadata[],
-  config: VisualizationConfig,
-  computedRange?: ComputedDateRange
-): { labels: string[]; data: (number | null)[]; excludedCount: number } {
+  config: VisualizationConfig
+): GroupedSeries {
   let excludedCount = 0;
-  const rows: Array<{ label: string; value: number }> = [];
-
+  const valuesByLabel = new Map<string, number[]>();
   for (const entity of entities) {
     const label = extractGroupLabel(entity, config);
     const metricValue = extractMetricValue(entity, config);
-
-    const missingMetric = config.aggregation.function !== 'count' && metricValue == null;
-    if (label == null || missingMetric) {
+    if (label == null || metricValue == null) {
       excludedCount++;
       continue;
     }
-
-    rows.push({ label, value: transformMeasureValue(metricValue!, config) });
+    const values = valuesByLabel.get(label) ?? [];
+    values.push(transformMeasureValue(metricValue, config));
+    valuesByLabel.set(label, values);
   }
+  const groups = Array.from(valuesByLabel, ([label, values]) => ({
+    label,
+    value: aggregate(values, config.aggregation.function),
+  }));
+  return { groups, excludedCount };
+}
 
-  const groups = new Map<string, number[]>();
-  for (const { label, value } of rows) {
-    if (!groups.has(label)) groups.set(label, []);
-    groups.get(label)!.push(value);
-  }
+// ── Chart data builder ────────────────────────────────────────────────────────
+
+function computeMainSeries(
+  series: GroupedSeries,
+  config: VisualizationConfig,
+  computedRange?: ComputedDateRange
+): { labels: string[]; data: (number | null)[]; excludedCount: number } {
+  const valueByLabel = new Map(series.groups.map(g => [g.label, g.value]));
+  const labels = new Set(valueByLabel.keys());
 
   if (config.xAxis?.timeBucket && computedRange) {
     const rangeLabels = fillRangeGapLabels(config.xAxis.timeBucket, computedRange);
-    if (rangeLabels) {
-      for (const l of rangeLabels) if (!groups.has(l)) groups.set(l, []);
-    }
+    for (const l of rangeLabels ?? []) labels.add(l);
   }
 
-  const labels = sortGroupLabels(groups, config);
-  const data = labels.map(l => {
-    const values = groups.get(l)!;
-    if (values.length === 0 && !ZERO_FILLABLE_AGGREGATIONS.includes(config.aggregation.function)) {
-      return null;
-    }
-    return aggregate(values, config.aggregation.function);
-  });
-  return { labels, data, excludedCount };
+  const sorted = sortGroupLabels([...labels], valueByLabel, config);
+  const zeroFill = ZERO_FILLABLE_AGGREGATIONS.includes(config.aggregation.function);
+  const data = sorted.map(l => valueByLabel.get(l) ?? (zeroFill ? 0 : null));
+  return { labels: sorted, data, excludedCount: series.excludedCount };
 }
 
 function resolveMainLabel(config: VisualizationConfig): string {
@@ -643,12 +687,12 @@ function resolveMainLabel(config: VisualizationConfig): string {
 }
 
 export function buildChartData(
-  entities: EntityWithMetadata[],
+  series: GroupedSeries,
   config: VisualizationConfig,
   computedRange?: ComputedDateRange
 ): ChartDataResult {
   const warnings: string[] = [];
-  const { labels, data, excludedCount } = computeMainSeries(entities, config, computedRange);
+  const { labels, data, excludedCount } = computeMainSeries(series, config, computedRange);
   const mainLabel = resolveMainLabel(config);
 
   const datasets = buildDatasets(mainLabel, data, labels, config);
@@ -658,7 +702,7 @@ export function buildChartData(
   return { labels, datasets, warnings, excludedEntityCount: excludedCount, smoothingDatasetIndex };
 }
 
-// Computes the smoothing line using entities from a lookback-widened window
+// Computes the smoothing line from a lookback-widened window's series
 // (e.g. extending before the dashboard's active date-range filter), then
 // narrows the result to just `visibleLabels`. This makes the rolling average
 // a TRUE rolling average — the first few visible points still average over a
@@ -666,15 +710,12 @@ export function buildChartData(
 // points because history before the visible range was filtered out.
 export function buildLookbackSmoothingDataset(
   visibleLabels: string[],
-  lookbackEntities: EntityWithMetadata[],
+  lookbackSeries: GroupedSeries,
   mainLabel: string,
   config: VisualizationConfig
 ): { dataset: ChartJsDataset; extendedLabels: string[] } | null {
   if (!config.smoothing) return null;
-  const { labels: extendedLabels, data: extendedData } = computeMainSeries(
-    lookbackEntities,
-    config
-  );
+  const { labels: extendedLabels, data: extendedData } = computeMainSeries(lookbackSeries, config);
   const smoothed = computeRollingAverage(extendedData, config.smoothing.windowSize);
   const valueByLabel = new Map(extendedLabels.map((label, i) => [label, smoothed[i]]));
   return {
@@ -805,7 +846,7 @@ function buildBandDatasets(
 // callers should drop that waymark rather than fabricate a value.
 export function resolveWaymarkAnchors(
   waymarks: Waymark[],
-  fullHistoryEntities: EntityWithMetadata[],
+  fullHistory: GroupedSeries,
   config: VisualizationConfig
 ): Map<number, number | null> {
   const bucket = config.xAxis?.timeBucket;
@@ -815,7 +856,7 @@ export function resolveWaymarkAnchors(
     return result;
   }
 
-  const { labels: fullLabels, data: fullData } = computeMainSeries(fullHistoryEntities, config);
+  const { labels: fullLabels, data: fullData } = computeMainSeries(fullHistory, config);
   const needsSmoothing = !!config.smoothing && waymarks.some(w => w.appliesTo === 'smoothing');
   const smoothedData = needsSmoothing
     ? computeRollingAverage(fullData, config.smoothing!.windowSize)
@@ -972,7 +1013,7 @@ function anchorSeriesEdges(
 // carried-forward value, not a real data point, and shouldn't render as one.
 export function anchorBoundariesToAdjacentData(
   chartResult: ChartDataResult,
-  fullHistoryEntities: EntityWithMetadata[],
+  fullHistory: GroupedSeries,
   config: VisualizationConfig,
   computedRange: ComputedDateRange
 ): BoundaryAnchorInfo {
@@ -981,7 +1022,7 @@ export function anchorBoundariesToAdjacentData(
   const none: BoundaryAnchorInfo = { main: { leading: false, trailing: false }, smoothing: null };
   if (!bucket || !mainDataset) return none;
 
-  const { labels: fullLabels, data: fullMainData } = computeMainSeries(fullHistoryEntities, config);
+  const { labels: fullLabels, data: fullMainData } = computeMainSeries(fullHistory, config);
   const main = anchorSeriesEdges(
     chartResult.labels,
     mainDataset.data,

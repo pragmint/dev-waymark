@@ -10,6 +10,8 @@ import type {
 } from '../schemas/entity';
 import { isGroup, isLeaf, canonicalizeTree } from '../schemas/filterTree';
 import type { FilterLeaf, FilterNode, FilterTree } from '../schemas/filterTree';
+import type { GroupedSeries, SeriesQuery } from '../schemas/chartSeries';
+import { buildSeriesSql } from './seriesSql';
 import { createTtlCache } from './queryCache';
 import type { TtlCache } from './queryCache';
 
@@ -478,6 +480,26 @@ export function createEntityRepository(adapter: DuckdbSourceAdapter) {
     // Cached per (tree, allDistinctValues): this recomputes on every /entities
     // request (initial load, pagination, filter tweaks) otherwise, and it's the
     // most expensive query on that path by a wide margin at real data volumes.
+    // A chart's main series for the population a tree defines, grouped and
+    // aggregated in SQL (see seriesSql.ts): one row per label crosses over,
+    // instead of every entity and its metadata.
+    async aggregateSeries(tree: FilterTree, query: SeriesQuery): Promise<GroupedSeries> {
+      const { where, params } = buildWhereFromTree(tree);
+      const series = buildSeriesSql(query, where, params);
+      const rows = await adapter.query<{
+        label: string | null;
+        value: number | null;
+        excluded: number | null;
+      }>(series.sql, series.params);
+      const groups: GroupedSeries['groups'] = [];
+      let excludedCount = 0;
+      for (const row of rows) {
+        if (row.label === null) excludedCount = row.excluded ?? 0;
+        else groups.push({ label: row.label, value: row.value ?? 0 });
+      }
+      return { groups, excludedCount };
+    },
+
     async getAvailableFilters(
       tree: FilterTree,
       opts: { allDistinctValues?: boolean } = {}
