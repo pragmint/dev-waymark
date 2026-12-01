@@ -166,7 +166,7 @@ Dev Waymark separates **source data** from **application state**:
 | Concern                           | Owner             | Storage                                 | Default                  |
 | --------------------------------- | ----------------- | --------------------------------------- | ------------------------ |
 | Source data (entities + metadata) | Pipeline / client | Parquet snapshot, always read by DuckDB | `fixtures/golden/bucket` |
-| App state (presets, views, etc.)  | Dev Waymark       | SQLite or Postgres                      | `dev-waymark-app.sqlite` |
+| App state (presets, views, etc.)  | Dev Waymark / app | SQLite or Postgres                      | `dev-waymark-app.sqlite` |
 
 The two are configured independently. The source isn't pluggable: it is always a pipeline snapshot (see [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md)), and the repositories write DuckDB SQL against it. Dev Waymark never creates, migrates or writes to it.
 
@@ -180,7 +180,7 @@ entityRepository (EAV queries, filters, chart aggregation)
 Handlers → Page Components → HTML
 ```
 
-Application state writes flow through `AppStateRepository`; the source is read-only.
+Application state writes flow through `AppStateRepository`; the source is read-only from the app's standpoint.
 
 ### Layer responsibilities
 
