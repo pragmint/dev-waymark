@@ -83,14 +83,14 @@ function rangeSql(
   }
   // Only include the numeric-cast branch when the bound parses as a finite
   // number — comparing a number column against a date-like bound is meaningless.
-  // The cast sits in a CASE because AND does not guarantee evaluation order:
-  // DuckDB casts non-number values first and errors without it.
+  // TRY_CAST, because AND does not guarantee evaluation order: DuckDB may cast
+  // a non-number value before checking value_type.
   const numeric = Number(value);
   if (Number.isFinite(numeric) && value.trim() !== '') {
     return {
       sql:
         `EXISTS (SELECT 1 FROM entity_metadata WHERE entity_id = e.id AND key = ? AND ` +
-        `((CASE WHEN value_type = 'number' THEN CAST(value AS REAL) END ${cmp} ?) OR (value_type != 'number' AND value ${cmp} ?)))`,
+        `((value_type = 'number' AND TRY_CAST(value AS DOUBLE) ${cmp} ?) OR (value_type != 'number' AND value ${cmp} ?)))`,
       params: [leaf.key, numeric, value],
     };
   }
@@ -402,11 +402,11 @@ export function createEntityRepository(adapter: DuckdbSourceAdapter) {
     // export before deciding whether to fetch any rows.
     async count(tree: FilterTree): Promise<number> {
       const { where, params } = buildWhereFromTree(tree);
-      const countRows = await adapter.query<{ total: number | string }>(
+      const countRows = await adapter.query<{ total: number }>(
         `SELECT COUNT(*) AS total FROM entities e ${where}`,
         params
       );
-      return Number(countRows[0].total);
+      return countRows[0].total;
     },
 
     async listEntityTypes(): Promise<string[]> {
@@ -433,12 +433,11 @@ export function createEntityRepository(adapter: DuckdbSourceAdapter) {
     async listPaged(tree: FilterTree, page: PageOptions): Promise<PagedEntities> {
       const { where, params } = buildWhereFromTree(tree);
 
-      const countRows = await adapter.query<{ total: number | string }>(
+      const countRows = await adapter.query<{ total: number }>(
         `SELECT COUNT(*) AS total FROM entities e ${where}`,
         params
       );
-      // node-pg returns COUNT(*) (int8) as a string.
-      const total = Number(countRows[0].total);
+      const total = countRows[0].total;
       const pageRows = await adapter.query(
         `SELECT * FROM entities e ${where} ORDER BY e.id DESC LIMIT ? OFFSET ?`,
         [...params, page.limit, page.offset]
