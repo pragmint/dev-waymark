@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { runSql } from '../sqliteUtils';
+import { runSql } from './sqliteUtils';
 import { logger } from '../../logger';
 import { PresetSchema, PresetWithTreeSchema } from '../../schemas/preset';
 import { FilterTreeSchema, emptyTree } from '../../schemas/filterTree';
