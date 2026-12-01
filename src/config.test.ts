@@ -54,8 +54,8 @@ describe('loadConfig', () => {
     withEnv(cleanEnv, () => {
       const config = loadConfig();
       expect(config.port).toBe(3000);
-      expect(config.sourceDb.adapter).toBe('sqlite');
-      expect(config.sourceDb.url).toBe('sqlite:///:memory:');
+      expect(config.sourceDb.adapter).toBe('duckdb');
+      expect(config.sourceDb.url).toBe('fixtures/golden/bucket');
       expect(config.sourceDb.name).toBe('default');
       expect(config.appDb.adapter).toBe('sqlite');
       expect(config.appDb.url).toBe('sqlite:///dev-waymark-app.sqlite');
@@ -63,9 +63,9 @@ describe('loadConfig', () => {
     });
   });
 
-  it('reads DEV_WAYMARK_SOURCE_DB_SEED=golden', () => {
+  it('rejects the retired DEV_WAYMARK_SOURCE_DB_SEED=golden', () => {
     withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_SEED: 'golden' }, () => {
-      expect(loadConfig().sourceDb.seed).toBe('golden');
+      expect(() => loadConfig()).toThrow();
     });
   });
 

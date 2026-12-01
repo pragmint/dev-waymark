@@ -57,7 +57,6 @@ By default Dev Waymark never creates or migrates the source database schema. The
 Set `DEV_WAYMARK_SOURCE_DB_SEED` to opt into automatic schema + seed management for a source Dev Waymark owns:
 
 - `none` (default) — leave the source alone. Assumed to have the schema and rows already.
-- `golden` — apply schema, truncate rows, load the full golden dataset (`src/db/source/goldenSeed.ts`). Use for local dev.
 - `e2e` — apply schema, truncate rows, load the compact e2e dataset (`src/db/source/e2eSeed.ts`). Use for Playwright.
 
 Any value other than `none` TRUNCATES the source on every start — never point at a real source DB.
@@ -80,9 +79,11 @@ Dev Waymark owns and manages the app-state database schema. Migrations run autom
 bun migrate
 ```
 
-### Golden seed data
+### Golden dataset
 
-For local development, set `DEV_WAYMARK_SOURCE_DB_SEED=golden` in your `.env` (see `.env.example`). At startup Dev Waymark will apply the source schema, truncate any existing rows, and load the golden dataset (`src/db/source/goldenSeed.ts`). With `:memory:` SQLite the seed is cached on disk between runs for fast boots.
+With no source configured, `bun dev` reads the golden dataset: a committed pipeline snapshot in `fixtures/golden/bucket/`, read through DuckDB. Its values are frozen in `fixtures/golden/values/`; its raw Jira and GitHub records are invented, in the shapes those APIs return, so every value has lineage to drill into. It's test data for the app, not output of the pipeline's jobs.
+
+After changing the values or `src/db/source/goldenFixture/`, regenerate it with `bun scripts/generate-golden-fixture.ts` and commit the result. `bun test` fails while the committed snapshot is stale.
 
 ### Running against Postgres locally
 
@@ -93,7 +94,7 @@ devenv up -d      # background postgres via process-compose
 bun dev
 ```
 
-The connection URLs and `DEV_WAYMARK_SOURCE_DB_SEED=golden` are set in `.env` (see `.env.example`). The seed value opts the source Postgres into "fresh on every start" behavior: at startup Dev Waymark applies the source schema, truncates `entities` / `entity_metadata`, and reseeds the dataset. App-state migrations run automatically at startup, so `bun migrate` is not required.
+The connection URLs are set in `.env` (see `.env.example`). App-state migrations run automatically at startup, so `bun migrate` is not required.
 
 **Never set `DEV_WAYMARK_SOURCE_DB_SEED` to a non-`none` value against a real source database** — it will TRUNCATE its rows on every boot. Leave it `none` (the default) for prod-style configurations; Dev Waymark will then treat the source as read-only and never touch its schema.
 

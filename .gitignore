@@ -51,9 +51,6 @@ tmp/
 temp/
 *.tmp
 
-# Seed snapshot cache (rebuilt from goldenSeed.ts on demand)
-.cache/
-
 # devenv / direnv artefacts
 .devenv/
 .direnv/

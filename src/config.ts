@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const SourceDbAdapterSchema = z.enum(['sqlite', 'postgres', 'redshift', 'duckdb']);
 const AppDbAdapterSchema = z.enum(['sqlite', 'postgres']);
-const SourceDbSeedSchema = z.enum(['none', 'golden', 'e2e']);
+const SourceDbSeedSchema = z.enum(['none', 'e2e']);
 
 const ConfigSchema = z.object({
   port: z.number(),
@@ -16,7 +16,6 @@ const ConfigSchema = z.object({
     name: z.string(),
     // Which dataset (if any) Dev Waymark installs into the source DB on boot.
     //   'none'   — treat the source as prod-style; never touch its schema or rows.
-    //   'golden' — apply schema, truncate rows, load the full golden dataset.
     //   'e2e'    — apply schema, truncate rows, load the compact e2e dataset.
     // Any non-'none' value TRUNCATES the source on every start — never point at
     // a real source DB.
@@ -29,6 +28,9 @@ const ConfigSchema = z.object({
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+/** The golden fixture: what `bun dev` reads when no source is configured. */
+export const DEFAULT_SOURCE_URL = 'fixtures/golden/bucket';
 export type SourceDbAdapter = z.infer<typeof SourceDbAdapterSchema>;
 export type AppDbAdapter = z.infer<typeof AppDbAdapterSchema>;
 export type SourceDbSeed = z.infer<typeof SourceDbSeedSchema>;
@@ -47,12 +49,11 @@ export function parseSqliteUrl(url: string): string {
 export function loadConfig(): Config {
   const port = parseInt(process.env.PORT ?? '3000', 10);
 
-  // Source DB — default to in-memory SQLite when no source is configured.
-  // Dev Waymark never migrates a source database; the schema must already
-  // exist (see src/db/source/schema.ts) unless DEV_WAYMARK_SOURCE_DB_SEED opts
-  // into schema management.
-  const rawSourceAdapter = process.env.DEV_WAYMARK_SOURCE_DB_ADAPTER ?? 'sqlite';
-  const sourceUrl = process.env.DEV_WAYMARK_SOURCE_DB_URL ?? 'sqlite:///:memory:';
+  // Source DB — default to the golden fixture (fixtures/golden/bucket/), a pipeline snapshot
+  // read through DuckDB, when no source is configured. Paths are relative to the working
+  // directory, so the default only resolves from the repo root.
+  const rawSourceAdapter = process.env.DEV_WAYMARK_SOURCE_DB_ADAPTER ?? 'duckdb';
+  const sourceUrl = process.env.DEV_WAYMARK_SOURCE_DB_URL ?? DEFAULT_SOURCE_URL;
   const sourceName = process.env.DEV_WAYMARK_SOURCE_DB_NAME ?? 'default';
   const sourceSeed = process.env.DEV_WAYMARK_SOURCE_DB_SEED ?? 'none';
 

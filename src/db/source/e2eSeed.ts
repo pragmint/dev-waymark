@@ -1,7 +1,7 @@
 import type { SourceDataAdapter } from './adapter';
 
 // Compact source dataset used only when running under DEV_WAYMARK_TEST_MODE=1.
-// Mirrors the field shape of goldenSeed (string/number/date metadata on
+// Mirrors the field shape of the golden dataset (string/number/date metadata on
 // jira_ticket entities) at ~1/150th the size. Tests that paginate require
 // jira_ticket count > 20 so page=3 stays valid. A handful of github_pr rows
 // exist so the entity_type filter has more than one distinct value.
