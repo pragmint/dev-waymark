@@ -163,34 +163,33 @@ Server-side rendered web app built with **Hono** + **Bun**, JSX templating, no c
 
 Dev Waymark separates **source data** from **application state**:
 
-| Concern                           | Owner             | Adapters                  | Default                  |
-| --------------------------------- | ----------------- | ------------------------- | ------------------------ |
-| Source data (entities + metadata) | External / client | DuckDB (Parquet snapshot) | `fixtures/golden/bucket` |
-| App state (presets, views, etc.)  | Dev Waymark       | SQLite, Postgres          | `dev-waymark-app.sqlite` |
+| Concern                           | Owner             | Storage                                 | Default                  |
+| --------------------------------- | ----------------- | --------------------------------------- | ------------------------ |
+| Source data (entities + metadata) | Pipeline / client | Parquet snapshot, always read by DuckDB | `fixtures/golden/bucket` |
+| App state (presets, views, etc.)  | Dev Waymark       | SQLite or Postgres                      | `dev-waymark-app.sqlite` |
 
-The two databases are configured independently and can live on different servers. Dev Waymark never creates, migrates or writes to the source.
+The two are configured independently. The source isn't pluggable: it is always a pipeline snapshot (see [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md)), and the repositories write DuckDB SQL against it. Dev Waymark never creates, migrates or writes to it.
 
 ### Data flow
 
 ```
-Pipeline snapshot (Parquet, read by DuckDB)
-    ↓  SourceDataAdapter
-entityRepository (EAV queries, filters)
+Pipeline snapshot (Parquet)
+    ↓  DuckdbSourceAdapter (src/db/source/duckdb.ts)
+entityRepository (EAV queries, filters, chart aggregation)
     ↓
 Handlers → Page Components → HTML
 ```
 
-Application state writes flow through `AppStateRepository`, never through the source adapter.
+Application state writes flow through `AppStateRepository`; the source is read-only.
 
 ### Layer responsibilities
 
-- **`index.tsx`** — Entry point. Loads config, initialises adapters, wires routes.
+- **`index.tsx`** — Entry point. Loads config, opens the source and app-state stores, wires routes.
 - **`src/config.ts`** — Centralised environment config. Single place to read all env vars.
-- **`src/db/source/`** — `SourceDataAdapter` interface and its DuckDB implementation, which reads pipeline snapshots.
-- **`src/db/sqliteUtils.ts`** — `runSql()` helper for executing multi-statement DDL blocks.
+- **`src/db/source/`** — Opens a pipeline snapshot in DuckDB (`duckdb.ts`), plus the golden and test fixtures.
 - **`src/db/appState/`** — `AppStateRepository` interface + SQLite / Postgres implementations.
 - **`src/db/appState/migrations/`** — App-state migration files (one per feature).
-- **`src/db/entityRepository.ts`** — EAV query logic. Uses `SourceDataAdapter` — not tied to any specific DB driver.
+- **`src/db/entityRepository.ts`** — EAV query logic in DuckDB SQL: filters, paging, and the grouped series behind each chart.
 - **`src/handlers/`** — Thin route handlers: parse request, call repo, render page.
 - **`src/domain/`** — Pure business logic.
 - **`src/schemas/`** — Shared Zod schemas and inferred types.
