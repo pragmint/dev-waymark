@@ -68,7 +68,7 @@ Lineage pages live at `/lineage/<table>/<_row_id>`. Start with the pipeline's [q
 
 ### App-state database
 
-Dev Waymark owns and manages the app-state database schema. Migrations run automatically at startup via `appStateRepo.initialize()`. To run them explicitly without starting the server:
+Dev Waymark owns and manages the app-state database schema. Migrations run automatically at startup via `appStateRepo.migrate()`. To run them explicitly without starting the server:
 
 ```bash
 bun migrate

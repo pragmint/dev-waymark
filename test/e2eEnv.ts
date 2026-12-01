@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 
-// Minimal .env.e2e loader shared by playwright.config.ts (webServer env) and
+// Minimal .env.e2e loader shared by test/strictTest.ts (per-worker server env) and
 // the globalSetup / globalTeardown hooks (which need to know whether to start
 // the devenv Postgres process).
 export function loadE2EEnv(path = '.env.e2e'): Record<string, string> {

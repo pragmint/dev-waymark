@@ -471,15 +471,6 @@ export function createEntityRepository(adapter: DuckdbSourceAdapter) {
       };
     },
 
-    // Available filters for the population defined by a filter tree.
-    // Aggregation runs entirely in SQL — no entity ids leave the database.
-    // `allDistinctValues: true` lifts the per-field 20-value cap — only the
-    // filter editor's "values with this leaf disabled" fetch should pass it,
-    // since other call sites embed the values in initial page HTML.
-    //
-    // Cached per (tree, allDistinctValues): this recomputes on every /entities
-    // request (initial load, pagination, filter tweaks) otherwise, and it's the
-    // most expensive query on that path by a wide margin at real data volumes.
     // A chart's main series for the population a tree defines, grouped and
     // aggregated in SQL (see seriesSql.ts): one row per label crosses over,
     // instead of every entity and its metadata.
@@ -500,6 +491,15 @@ export function createEntityRepository(adapter: DuckdbSourceAdapter) {
       return { groups, excludedCount };
     },
 
+    // Available filters for the population defined by a filter tree.
+    // Aggregation runs entirely in SQL — no entity ids leave the database.
+    // `allDistinctValues: true` lifts the per-field 20-value cap — only the
+    // filter editor's "values with this leaf disabled" fetch should pass it,
+    // since other call sites embed the values in initial page HTML.
+    //
+    // Cached per (tree, allDistinctValues): this recomputes on every /entities
+    // request (initial load, pagination, filter tweaks) otherwise, and it's the
+    // most expensive query on that path by a wide margin at real data volumes.
     async getAvailableFilters(
       tree: FilterTree,
       opts: { allDistinctValues?: boolean } = {}
