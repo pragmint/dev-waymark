@@ -6,15 +6,18 @@ import { createLineageRepository } from '../../lineageRepository';
 import { parseColumnRef } from '../../../domain/columnLineage';
 import { expandToRaw, groupSourcesByTable } from '../../../domain/lineage';
 import type { SourceRef } from '../../../schemas/lineage';
+import { e2eValues } from './e2eValues';
 import {
+  E2E_BUCKET_DIR,
   GOLDEN_BUCKET_DIR,
   GOLDEN_VALUES_DIR,
   SOURCE_HASH_FILE,
-  goldenSourceHash,
+  fixtureSourceHash,
 } from './goldenFixture';
+import type { FixtureName } from './goldenFixture';
 
-// The committed golden fixture (fixtures/golden/bucket/): that it's current, that it holds the
-// golden values exactly, and that its invented lineage is whole and agrees with those values.
+// The committed fixtures (fixtures/{golden,e2e}/bucket/): that they're current, that they hold
+// their values exactly, and that their invented lineage is whole and agrees with those values.
 
 const values = (table: string) => `read_parquet('${join(GOLDEN_VALUES_DIR, `${table}.parquet`)}')`;
 
@@ -34,42 +37,29 @@ function citedRows(key: string, table: string): string {
     JOIN raw."${table}" AS r ON r._dlt_id = m.s.row_id AND m.s."table" = 'raw.${table}'`;
 }
 
-describe('golden fixture', () => {
+async function countIn(adapter: DuckdbSourceAdapter, sql: string): Promise<number> {
+  const [row] = await adapter.query<{ n: number }>(`SELECT count(*) AS n FROM (${sql})`);
+  return row?.n ?? -1;
+}
+
+describe.each([
+  ['golden', GOLDEN_BUCKET_DIR],
+  ['e2e', E2E_BUCKET_DIR],
+] as Array<[FixtureName, string]>)('%s fixture', (name, bucket) => {
   let adapter: DuckdbSourceAdapter;
 
   beforeAll(async () => {
-    adapter = await DuckdbSourceAdapter.create(GOLDEN_BUCKET_DIR);
+    adapter = await DuckdbSourceAdapter.create(bucket);
   });
 
   afterAll(async () => {
     await adapter.close();
   });
 
-  async function count(sql: string): Promise<number> {
-    const [row] = await adapter.query<{ n: number }>(`SELECT count(*) AS n FROM (${sql})`);
-    return row?.n ?? -1;
-  }
-
   it('is generated from the current values and generator', () => {
-    const committed = readFileSync(join(GOLDEN_BUCKET_DIR, SOURCE_HASH_FILE), 'utf8').trim();
-    // Stale: run `bun scripts/generate-golden-fixture.ts` and commit fixtures/golden/bucket/.
-    expect(committed).toBe(goldenSourceHash());
-  });
-
-  it('holds the golden entities and values exactly', async () => {
-    const entities = `SELECT id, name, type FROM entities`;
-    const golden = `SELECT id, name, type FROM ${values('entities')}`;
-    expect(
-      await count(`(${entities} EXCEPT ALL ${golden}) UNION ALL (${golden} EXCEPT ALL ${entities})`)
-    ).toBe(0);
-    const metadata = `SELECT entity_id, key, value, value_type FROM entity_metadata`;
-    const goldenMetadata = `SELECT entity_id, key, value, value_type FROM ${values('entity_metadata')}`;
-    expect(
-      await count(
-        `(${metadata} EXCEPT ALL ${goldenMetadata}) UNION ALL (${goldenMetadata} EXCEPT ALL ${metadata})`
-      )
-    ).toBe(0);
-    expect(await count(`SELECT 1 FROM entities`)).toBe(12461);
+    const committed = readFileSync(join(bucket, SOURCE_HASH_FILE), 'utf8').trim();
+    // Stale: run `bun scripts/generate-golden-fixture.ts` and commit fixtures/.
+    expect(committed).toBe(fixtureSourceHash(name));
   });
 
   it('cites only rows that exist', async () => {
@@ -83,7 +73,8 @@ describe('golden fixture', () => {
       const existing = table.startsWith('raw.')
         ? `SELECT _dlt_id FROM raw."${table.slice(4)}"`
         : `SELECT CAST(_row_id AS VARCHAR) FROM lineage."${table}"`;
-      const missing = await count(
+      const missing = await countIn(
+        adapter,
         `SELECT DISTINCT s.row_id FROM (${cited}) WHERE s."table" = '${table}'
          AND s.row_id NOT IN (${existing})`
       );
@@ -101,6 +92,67 @@ describe('golden fixture', () => {
     expect(Object.keys(maps)).toEqual(['entities', 'entity_metadata']);
     const refs = Object.values(maps).flatMap(map => Object.values(map).flat());
     expect(refs.filter(ref => parseColumnRef(ref) === null)).toEqual([]);
+  });
+});
+
+describe('e2e fixture', () => {
+  let adapter: DuckdbSourceAdapter;
+
+  beforeAll(async () => {
+    adapter = await DuckdbSourceAdapter.create(E2E_BUCKET_DIR);
+  });
+
+  afterAll(async () => {
+    await adapter.close();
+  });
+
+  it('holds the e2e entities and values exactly', async () => {
+    const values = e2eValues();
+    expect(await adapter.query('SELECT id, name, type FROM entities ORDER BY id')).toEqual(
+      values.entities.map(({ id, name, type }) => ({ id, name, type }))
+    );
+    expect(
+      await adapter.query(
+        'SELECT entity_id, key, value, value_type FROM entity_metadata ORDER BY id'
+      )
+    ).toEqual(
+      values.metadata.map(({ entity_id, key, value, value_type }) => ({
+        entity_id,
+        key,
+        value,
+        value_type,
+      }))
+    );
+  });
+});
+
+describe('golden fixture', () => {
+  let adapter: DuckdbSourceAdapter;
+
+  beforeAll(async () => {
+    adapter = await DuckdbSourceAdapter.create(GOLDEN_BUCKET_DIR);
+  });
+
+  afterAll(async () => {
+    await adapter.close();
+  });
+
+  const count = (sql: string) => countIn(adapter, sql);
+
+  it('holds the golden entities and values exactly', async () => {
+    const entities = `SELECT id, name, type FROM entities`;
+    const golden = `SELECT id, name, type FROM ${values('entities')}`;
+    expect(
+      await count(`(${entities} EXCEPT ALL ${golden}) UNION ALL (${golden} EXCEPT ALL ${entities})`)
+    ).toBe(0);
+    const metadata = `SELECT entity_id, key, value, value_type FROM entity_metadata`;
+    const goldenMetadata = `SELECT entity_id, key, value, value_type FROM ${values('entity_metadata')}`;
+    expect(
+      await count(
+        `(${metadata} EXCEPT ALL ${goldenMetadata}) UNION ALL (${goldenMetadata} EXCEPT ALL ${metadata})`
+      )
+    ).toBe(0);
+    expect(await count(`SELECT 1 FROM entities`)).toBe(12461);
   });
 
   describe('raw values agree with the values citing them', () => {

@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Pool } from 'pg';
 import { writeLineageFixture } from '../src/db/source/lineageFixture';
 import { loadE2EEnv } from './e2eEnv';
@@ -14,13 +14,17 @@ import { loadE2EEnv } from './e2eEnv';
 
 const BASE_PORT = 4080;
 
-const SQLITE_DEFAULTS: Record<string, string> = {
+const APP_DB_DEFAULTS: Record<string, string> = {
   DEV_WAYMARK_TEST_MODE: '1',
-  DEV_WAYMARK_SOURCE_DB_ADAPTER: 'sqlite',
-  DEV_WAYMARK_SOURCE_DB_URL: 'sqlite:///:memory:',
-  DEV_WAYMARK_SOURCE_DB_SEED: 'e2e',
   DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
   DEV_WAYMARK_APP_DB_URL: 'sqlite:///:memory:',
+};
+
+// The source is always a committed fixture, read-only, so workers share it and .env.e2e can't
+// change it: the e2e one (fixtures/e2e/bucket/) unless a spec picks another `sourceFixture`.
+const E2E_SOURCE: Record<string, string> = {
+  DEV_WAYMARK_SOURCE_DB_ADAPTER: 'duckdb',
+  DEV_WAYMARK_SOURCE_DB_URL: resolve('fixtures/e2e/bucket'),
 };
 
 function tryConnect(port: number, timeoutMs: number): Promise<boolean> {
@@ -65,10 +69,14 @@ export function urlForWorker(url: string, workerIndex: number): string {
 function envForWorker(
   workerIndex: number,
   port: number,
-  overrides: Record<string, string>
+  source: Record<string, string>
 ): NodeJS.ProcessEnv {
-  const merged: Record<string, string> = { ...SQLITE_DEFAULTS, ...loadE2EEnv(), ...overrides };
-  merged.DEV_WAYMARK_SOURCE_DB_URL = urlForWorker(merged.DEV_WAYMARK_SOURCE_DB_URL, workerIndex);
+  const merged: Record<string, string> = {
+    ...APP_DB_DEFAULTS,
+    ...loadE2EEnv(),
+    ...E2E_SOURCE,
+    ...source,
+  };
   merged.DEV_WAYMARK_APP_DB_URL = urlForWorker(merged.DEV_WAYMARK_APP_DB_URL, workerIndex);
   return { ...process.env, ...merged, PORT: String(port) };
 }
@@ -81,7 +89,7 @@ const DB_NAME_PATTERN = /^[a-zA-Z0-9_]+$/;
 // worker's postgres databases here, on boot, so any index is self-sufficient.
 // Idempotent (checks pg_database first), so the pre-created indices are no-ops.
 async function ensureWorkerDatabases(env: NodeJS.ProcessEnv): Promise<void> {
-  const urls = [env.DEV_WAYMARK_SOURCE_DB_URL, env.DEV_WAYMARK_APP_DB_URL].filter(
+  const urls = [env.DEV_WAYMARK_APP_DB_URL].filter(
     (url): url is string =>
       !!url && (url.startsWith('postgres://') || url.startsWith('postgresql://'))
   );
@@ -138,13 +146,13 @@ function bufferStream(
 
 async function spawnWorkerServer(
   workerIndex: number,
-  envOverrides: Record<string, string> = {}
+  source: Record<string, string> = {}
 ): Promise<{
   baseURL: string;
   stop: () => Promise<void>;
 }> {
   const port = BASE_PORT + workerIndex;
-  const env = envForWorker(workerIndex, port, envOverrides);
+  const env = envForWorker(workerIndex, port, source);
   // A worker restarted after a failure gets a fresh index that globalSetup
   // never provisioned — create its databases before booting the server.
   await ensureWorkerDatabases(env);
@@ -194,7 +202,7 @@ async function spawnWorkerServer(
   return { baseURL: `http://localhost:${port}`, stop };
 }
 
-// A source other than the default seed, chosen per spec with `test.use({ sourceFixture })`.
+// A source other than the e2e fixture, chosen per spec with `test.use({ sourceFixture })`.
 // 'lineage' serves a small pipeline run (src/db/source/lineageFixture.ts) through DuckDB.
 export type SourceFixture = 'lineage' | null;
 
@@ -210,7 +218,6 @@ async function prepareSource(
     env: {
       DEV_WAYMARK_SOURCE_DB_ADAPTER: 'duckdb',
       DEV_WAYMARK_SOURCE_DB_URL: bucket,
-      DEV_WAYMARK_SOURCE_DB_SEED: 'none',
     },
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };

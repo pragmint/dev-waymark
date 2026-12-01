@@ -13,13 +13,30 @@ import {
   tableNamesFromPaths,
 } from './duckdb';
 import type { SourceDataAdapter } from './adapter';
-import { seedE2EData } from './e2eSeed';
+import { e2eValues } from './goldenFixture/e2eValues';
 import { SqliteSourceAdapter } from './sqlite';
 
 const COLUMNS: Record<string, string> = {
   entities: `{'id': 'BIGINT', 'name': 'VARCHAR', 'type': 'VARCHAR', 'created_at': 'VARCHAR'}`,
   entity_metadata: `{'id': 'BIGINT', 'entity_id': 'BIGINT', 'key': 'VARCHAR', 'value': 'VARCHAR', 'value_type': 'VARCHAR', 'created_at': 'VARCHAR', 'updated_at': 'VARCHAR'}`,
 };
+
+async function insertE2EValues(sqlite: SqliteSourceAdapter): Promise<void> {
+  const { entities, metadata } = e2eValues();
+  for (const e of entities) {
+    await sqlite.execute('INSERT INTO entities (id, name, type) VALUES (?, ?, ?)', [
+      e.id,
+      e.name,
+      e.type,
+    ]);
+  }
+  for (const m of metadata) {
+    await sqlite.execute(
+      'INSERT INTO entity_metadata (entity_id, key, value, value_type) VALUES (?, ?, ?, ?)',
+      [m.entity_id, m.key, m.value, m.value_type]
+    );
+  }
+}
 
 async function exportToParquet(sqlite: SqliteSourceAdapter, dir: string): Promise<void> {
   const instance = await DuckDBInstance.create(':memory:');
@@ -47,7 +64,7 @@ describe('DuckdbSourceAdapter', () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'waymark-duckdb-'));
     sqlite = new SqliteSourceAdapter(':memory:', true);
-    await seedE2EData(sqlite);
+    await insertE2EValues(sqlite);
     await exportToParquet(sqlite, dir);
     duckdb = await DuckdbSourceAdapter.create(`file://${dir}/`);
     expected = createEntityRepository(sqlite);

@@ -54,12 +54,7 @@ Unless otherwise configured, the server runs at `http://localhost:4040`
 
 By default Dev Waymark never creates or migrates the source database schema. The expected schema is documented in `src/db/source/schema.ts`, and a configured source (SQLite file, remote Postgres, Redshift, or a Parquet folder read by DuckDB) must have the `entities` and `entity_metadata` data in place before the app starts.
 
-Set `DEV_WAYMARK_SOURCE_DB_SEED` to opt into automatic schema + seed management for a source Dev Waymark owns:
-
-- `none` (default) — leave the source alone. Assumed to have the schema and rows already.
-- `e2e` — apply schema, truncate rows, load the compact e2e dataset (`src/db/source/e2eSeed.ts`). Use for Playwright.
-
-Any value other than `none` TRUNCATES the source on every start — never point at a real source DB.
+Dev Waymark never writes to the source. Its test data comes as committed pipeline snapshots instead: the golden dataset (see [Golden dataset](#golden-dataset)), and a tiny e2e one in `fixtures/e2e/bucket/`, which every Playwright server reads.
 
 ### Data pipeline
 
@@ -83,7 +78,9 @@ bun migrate
 
 With no source configured, `bun dev` reads the golden dataset: a committed pipeline snapshot in `fixtures/golden/bucket/`, read through DuckDB. Its values are frozen in `fixtures/golden/values/`; its raw Jira and GitHub records are invented, in the shapes those APIs return, so every value has lineage to drill into. It's test data for the app, not output of the pipeline's jobs.
 
-After changing the values or `src/db/source/goldenFixture/`, regenerate it with `bun scripts/generate-golden-fixture.ts` and commit the result. `bun test` fails while the committed snapshot is stale.
+`bun test:e2e` reads a tiny dataset built the same way, in `fixtures/e2e/bucket/`, from the values in `src/db/source/goldenFixture/e2eValues.ts`.
+
+After changing either's values or `src/db/source/goldenFixture/`, regenerate both with `bun scripts/generate-golden-fixture.ts` and commit the result. `bun test` fails while a committed snapshot is stale.
 
 ### Running against Postgres locally
 
@@ -95,8 +92,6 @@ bun dev
 ```
 
 The connection URLs are set in `.env` (see `.env.example`). App-state migrations run automatically at startup, so `bun migrate` is not required.
-
-**Never set `DEV_WAYMARK_SOURCE_DB_SEED` to a non-`none` value against a real source database** — it will TRUNCATE its rows on every boot. Leave it `none` (the default) for prod-style configurations; Dev Waymark will then treat the source as read-only and never touch its schema.
 
 Stop the devenv processes with `devenv processes down` when you're done for the day. Nix and devenv must be installed — see [devenv.sh](https://devenv.sh/getting-started/) for platform install instructions.
 
@@ -170,10 +165,10 @@ Dev Waymark separates **source data** from **application state**:
 
 | Concern                           | Owner             | Adapters                           | Default                  |
 | --------------------------------- | ----------------- | ---------------------------------- | ------------------------ |
-| Source data (entities + metadata) | External / client | SQLite, Postgres, Redshift, DuckDB | in-memory SQLite         |
+| Source data (entities + metadata) | External / client | SQLite, Postgres, Redshift, DuckDB | `fixtures/golden/bucket` |
 | App state (presets, views, etc.)  | Dev Waymark       | SQLite, Postgres                   | `dev-waymark-app.sqlite` |
 
-The two databases are configured independently and can live on different servers. Dev Waymark leaves the source schema alone by default; setting `DEV_WAYMARK_SOURCE_DB_SEED` to `golden` or `e2e` is the only way to opt in to schema management + reseed for a source.
+The two databases are configured independently and can live on different servers. Dev Waymark never creates, migrates or writes to the source.
 
 ### Data flow
 
@@ -192,7 +187,7 @@ Application state writes flow through `AppStateRepository`, never through the so
 - **`index.tsx`** — Entry point. Loads config, initialises adapters, wires routes.
 - **`src/config.ts`** — Centralised environment config. Single place to read all env vars.
 - **`src/db/source/`** — `SourceDataAdapter` interface + SQLite / Postgres / Redshift / DuckDB implementations.
-- **`src/db/source/schema.ts`** — Documented source schema DDL, in both SQLite and Postgres flavours. Applied automatically when `DEV_WAYMARK_SOURCE_DB_SEED` is set to `golden` or `e2e`.
+- **`src/db/source/schema.ts`** — Documented source schema DDL, in both SQLite and Postgres flavours. Applied to an in-memory SQLite source.
 - **`src/db/sqliteUtils.ts`** — `runSql()` helper for executing multi-statement DDL blocks.
 - **`src/db/appState/`** — `AppStateRepository` interface + SQLite / Postgres implementations.
 - **`src/db/appState/migrations/`** — App-state migration files (one per feature).

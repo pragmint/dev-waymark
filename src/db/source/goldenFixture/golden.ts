@@ -54,6 +54,11 @@ export async function loadGolden(valuesDir: string): Promise<Golden> {
     join(valuesDir, 'entity_metadata.parquet'),
     'ordinal'
   );
+  return goldenOf(entityRows, metadata);
+}
+
+/** A dataset of entities and values, in the golden dataset's key vocabulary. */
+export function goldenOf(entityRows: GoldenEntity[], metadata: GoldenMetadata[]): Golden {
   const entities: GoldenRecord[] = entityRows.map(e => ({ ...e, values: new Map() }));
   const byId = new Map(entities.map(e => [e.id, e]));
   for (const m of metadata) byId.get(m.entity_id)?.values.set(m.key, m.value);

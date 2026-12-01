@@ -50,7 +50,7 @@ import {
 
 const config = loadConfig();
 
-const sourceAdapter = await createSourceAdapter(config.sourceDb, config.testMode);
+const sourceAdapter = await createSourceAdapter(config.sourceDb);
 await sourceAdapter.validateConnection();
 initSourceAdapter(sourceAdapter);
 

@@ -22,13 +22,10 @@ export function loadE2EEnv(path = '.env.e2e'): Record<string, string> {
 }
 
 /**
- * True when the loaded e2e config points at Postgres (either DB). The devenv
+ * True when the loaded e2e config puts the app DB on Postgres. The devenv
  * process only needs to be started for this case — a SQLite `:memory:` run
- * has no external dependencies.
+ * has no external dependencies. (The source is always a committed fixture.)
  */
 export function usesPostgres(env: Record<string, string>): boolean {
-  return (
-    env.DEV_WAYMARK_SOURCE_DB_ADAPTER === 'postgres' ||
-    env.DEV_WAYMARK_APP_DB_ADAPTER === 'postgres'
-  );
+  return env.DEV_WAYMARK_APP_DB_ADAPTER === 'postgres';
 }
