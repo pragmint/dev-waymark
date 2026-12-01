@@ -3,6 +3,7 @@ import type { DuckdbSourceAdapter, SqlParam } from './source/duckdb';
 import { EntitySchema, MetadataSchema, MetadataValueTypeSchema } from '../schemas/entity';
 import type {
   Entity,
+  Metadata,
   MetadataValueType,
   EntityWithMetadata,
   AvailableFilter,
@@ -157,6 +158,8 @@ function buildWhereFromTree(tree: FilterTree): WhereResult {
   return { where: sql ? `WHERE ${sql}` : '', params };
 }
 
+const METADATA_COLUMNS = 'entity_id, key, value, value_type, created_at, updated_at';
+
 async function attachMetadata(
   adapter: DuckdbSourceAdapter,
   entities: Entity[],
@@ -175,11 +178,13 @@ async function attachMetadata(
   const keyFilter =
     keys && keys.length > 0 ? ` AND key IN (${keys.map(() => '?').join(', ')})` : '';
   const keyParams: SqlParam[] = keys && keys.length > 0 ? keys : [];
-  const metaRows = await adapter.query(
-    `SELECT * FROM entity_metadata WHERE ${inSql}${keyFilter} ORDER BY key`,
+  // Not Zod-parsed: this is the hottest row path (every value of every listed
+  // entity), the snapshot's column types are fixed by pipeline/CONTRACT.md, and
+  // the explicit column list keeps the rows to Metadata's shape.
+  const allMetadata = await adapter.query<Metadata>(
+    `SELECT ${METADATA_COLUMNS} FROM entity_metadata WHERE ${inSql}${keyFilter} ORDER BY key`,
     [...inParams, ...keyParams]
   );
-  const allMetadata = metaRows.map(m => MetadataSchema.parse(m));
 
   const metaByEntityId = new Map<number, typeof allMetadata>();
   for (const m of allMetadata) {
