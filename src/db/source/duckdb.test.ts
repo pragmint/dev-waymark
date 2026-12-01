@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { DuckDBInstance } from '@duckdb/node-api';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEntityRepository } from '../entityRepository';
@@ -14,123 +12,120 @@ import {
 } from './duckdb';
 import type { SourceDataAdapter } from './adapter';
 import { e2eValues } from './goldenFixture/e2eValues';
+import { E2E_BUCKET_DIR } from './goldenFixture/goldenFixture';
 import { SqliteSourceAdapter } from './sqlite';
 
-const COLUMNS: Record<string, string> = {
-  entities: `{'id': 'BIGINT', 'name': 'VARCHAR', 'type': 'VARCHAR', 'created_at': 'VARCHAR'}`,
-  entity_metadata: `{'id': 'BIGINT', 'entity_id': 'BIGINT', 'key': 'VARCHAR', 'value': 'VARCHAR', 'value_type': 'VARCHAR', 'created_at': 'VARCHAR', 'updated_at': 'VARCHAR'}`,
-};
+// The repository's queries over the committed e2e fixture, checked against its values
+// (e2eValues.ts) worked out here directly.
 
-async function insertE2EValues(sqlite: SqliteSourceAdapter): Promise<void> {
-  const { entities, metadata } = e2eValues();
-  for (const e of entities) {
-    await sqlite.execute('INSERT INTO entities (id, name, type) VALUES (?, ?, ?)', [
-      e.id,
-      e.name,
-      e.type,
-    ]);
-  }
-  for (const m of metadata) {
-    await sqlite.execute(
-      'INSERT INTO entity_metadata (entity_id, key, value, value_type) VALUES (?, ?, ?, ?)',
-      [m.entity_id, m.key, m.value, m.value_type]
-    );
-  }
-}
+const values = e2eValues();
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const desc = (ids: number[]) => [...ids].sort((a, b) => b - a);
+const TICKETS = range(1, 25);
+const PULLS = range(26, 50);
 
-async function exportToParquet(sqlite: SqliteSourceAdapter, dir: string): Promise<void> {
-  const instance = await DuckDBInstance.create(':memory:');
-  const connection = await instance.connect();
-  for (const table of Object.keys(COLUMNS)) {
-    const rows = await sqlite.query(`SELECT * FROM ${table}`);
-    const jsonPath = join(dir, `${table}.json`);
-    writeFileSync(jsonPath, JSON.stringify(rows));
-    await connection.run(
-      `COPY (SELECT * FROM read_json('${jsonPath}', format = 'array', columns = ${COLUMNS[table]}))
-       TO '${join(dir, table)}.parquet' (FORMAT parquet)`
-    );
-  }
-  connection.closeSync();
-  instance.closeSync();
+function metadataOf(id: number, keys?: string[]) {
+  return values.metadata
+    .filter(m => m.entity_id === id && (!keys || keys.includes(m.key)))
+    .map(({ key, value, value_type }) => ({ key, value, value_type }));
 }
 
 describe('DuckdbSourceAdapter', () => {
-  let dir: string;
-  let sqlite: SqliteSourceAdapter;
   let duckdb: DuckdbSourceAdapter;
-  let expected: ReturnType<typeof createEntityRepository>;
-  let actual: ReturnType<typeof createEntityRepository>;
+  let repo: ReturnType<typeof createEntityRepository>;
 
   beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'waymark-duckdb-'));
-    sqlite = new SqliteSourceAdapter(':memory:', true);
-    await insertE2EValues(sqlite);
-    await exportToParquet(sqlite, dir);
-    duckdb = await DuckdbSourceAdapter.create(`file://${dir}/`);
-    expected = createEntityRepository(sqlite);
-    actual = createEntityRepository(duckdb);
+    duckdb = await DuckdbSourceAdapter.create(`file://${E2E_BUCKET_DIR}/`);
+    repo = createEntityRepository(duckdb);
   });
 
   afterAll(async () => {
     await duckdb.close();
-    await sqlite.close();
-    rmSync(dir, { recursive: true, force: true });
   });
 
-  const trees: Record<string, FilterTree> = {
-    'no filter': emptyTree(),
-    'entity type': makeGroup('AND', [makeLeaf('entity_type', 'eq', 'jira_ticket')]),
-    'entity name contains': makeGroup('AND', [makeLeaf('entity_name', 'contains', 'TH-00')]),
-    'numeric comparison on a mixed population': makeGroup('AND', [
-      makeLeaf('entity_type', 'eq', 'jira_ticket'),
-      makeLeaf('status', 'gte', '1'),
-    ]),
-    'negated group': makeNot(makeGroup('AND', [makeLeaf('entity_type', 'eq', 'github_pr')])),
-    'OR group': makeGroup('OR', [
-      makeLeaf('entity_type', 'eq', 'github_pr'),
-      makeLeaf('entity_name', 'contains', 'TH-0001'),
-    ]),
-  };
+  const trees: Array<[string, FilterTree, number[]]> = [
+    ['no filter', emptyTree(), [...TICKETS, ...PULLS]],
+    ['entity type', makeGroup('AND', [makeLeaf('entity_type', 'eq', 'jira_ticket')]), TICKETS],
+    [
+      'entity name contains',
+      makeGroup('AND', [makeLeaf('entity_name', 'contains', 'TH-001')]),
+      range(10, 19),
+    ],
+    [
+      'numeric comparison',
+      makeGroup('AND', [makeLeaf('total_lead_time_seconds', 'gte', '60000')]),
+      range(10, 25),
+    ],
+    [
+      'negated group',
+      makeNot(makeGroup('AND', [makeLeaf('entity_type', 'eq', 'github_pr')])),
+      TICKETS,
+    ],
+    [
+      'OR group',
+      makeGroup('OR', [
+        makeLeaf('entity_type', 'eq', 'github_pr'),
+        makeLeaf('entity_name', 'contains', 'TH-0001'),
+      ]),
+      [1, ...PULLS],
+    ],
+  ];
 
-  for (const [name, tree] of Object.entries(trees)) {
-    it(`matches SQLite for list: ${name}`, async () => {
-      expect(await actual.list(tree)).toEqual(await expected.list(tree));
-    });
+  it.each(trees)('lists and counts: %s', async (_name, tree, ids) => {
+    const listed = await repo.list(tree);
+    expect(listed.map(e => e.id)).toEqual(desc(ids));
+    for (const entity of listed) {
+      expect(
+        entity.metadata.map(({ key, value, value_type }) => ({ key, value, value_type }))
+      ).toEqual(expect.arrayContaining(metadataOf(entity.id)));
+      expect(entity.metadata).toHaveLength(metadataOf(entity.id).length);
+    }
+    expect(await repo.count(tree)).toBe(ids.length);
+  });
 
-    it(`matches SQLite for count: ${name}`, async () => {
-      expect(await actual.count(tree)).toBe(await expected.count(tree));
-    });
+  it.each(trees)('offers the keys of the matched entities: %s', async (_name, tree, ids) => {
+    const keys = new Set(ids.flatMap(id => metadataOf(id).map(m => m.key)));
+    const available = await repo.getAvailableFilters(tree);
+    const entityFields = ['entity_created_at', 'entity_name', 'entity_type'];
+    expect(available.map(f => f.key).sort()).toEqual([...entityFields, ...keys].sort());
+  });
 
-    it(`matches SQLite for available filters: ${name}`, async () => {
-      expect(await actual.getAvailableFilters(tree)).toEqual(
-        await expected.getAvailableFilters(tree)
-      );
-    });
-  }
-
-  it('matches SQLite for a numeric filter on every metadata key', async () => {
-    const rows = await sqlite.query<{ key: string }>('SELECT DISTINCT key FROM entity_metadata');
-    for (const { key } of rows) {
-      const tree = makeGroup('AND', [makeLeaf(key, 'gte', '5')]);
-      expect(await actual.count(tree)).toBe(await expected.count(tree));
+  it('compares numbers as numbers on every numeric key', async () => {
+    const numeric = [
+      ...new Set(values.metadata.filter(m => m.value_type === 'number').map(m => m.key)),
+    ];
+    expect(numeric.length).toBeGreaterThan(2);
+    for (const key of numeric) {
+      const expected = values.metadata.filter(m => m.key === key && Number(m.value) >= 5).length;
+      expect({
+        key,
+        count: await repo.count(makeGroup('AND', [makeLeaf(key, 'gte', '5')])),
+      }).toEqual({ key, count: expected });
     }
   });
 
-  it('matches SQLite for list with keys, limit and cursor', async () => {
-    const opts = { keys: ['status'], limit: 3, afterId: 20 };
-    expect(await actual.list(emptyTree(), opts)).toEqual(await expected.list(emptyTree(), opts));
+  it('lists with keys, limit and cursor', async () => {
+    const listed = await repo.list(emptyTree(), { keys: ['ticket_type'], limit: 3, afterId: 20 });
+    expect(listed.map(e => e.id)).toEqual([19, 18, 17]);
+    for (const entity of listed) {
+      expect(entity.metadata.map(m => m.value)).toEqual(
+        metadataOf(entity.id, ['ticket_type']).map(m => m.value)
+      );
+    }
   });
 
-  it('matches SQLite for paging, lookups and listings', async () => {
-    const page = { limit: 5, offset: 5 };
-    expect(await actual.listPaged(emptyTree(), page)).toEqual(
-      await expected.listPaged(emptyTree(), page)
-    );
-    expect(await actual.get(1)).toEqual(await expected.get(1));
-    expect(await actual.get(999999)).toBeNull();
-    expect(await actual.listEntityTypes()).toEqual(await expected.listEntityTypes());
-    expect(await actual.listMetadataKeys('jira_ticket')).toEqual(
-      await expected.listMetadataKeys('jira_ticket')
+  it('pages, looks up and lists', async () => {
+    const paged = await repo.listPaged(emptyTree(), { limit: 5, offset: 5 });
+    expect(paged.total).toBe(50);
+    expect(paged.pageEntities.map(e => e.id)).toEqual([45, 44, 43, 42, 41]);
+    const first = await repo.get(1);
+    expect(first?.name).toBe('TH-0001');
+    expect(first?.metadata).toHaveLength(metadataOf(1).length);
+    expect(await repo.get(999999)).toBeNull();
+    expect(await repo.listEntityTypes()).toEqual(['github_pr', 'jira_ticket']);
+    expect(await repo.listMetadataKeys('jira_ticket')).toEqual(
+      [...new Set(metadataOf(1).map(m => m.key))].sort()
     );
   });
 
@@ -141,12 +136,11 @@ describe('DuckdbSourceAdapter', () => {
       `SELECT COUNT(*) AS total FROM entities WHERE ${sql}`,
       params
     );
-    const all = await duckdb.query<{ total: number }>('SELECT COUNT(*) AS total FROM entities');
-    expect(rows[0]?.total).toBe(all[0]?.total);
+    expect(rows[0]?.total).toBe(50);
   });
 
   it('runs concurrent queries', async () => {
-    const counts = await Promise.all(Array.from({ length: 8 }, () => actual.count(emptyTree())));
+    const counts = await Promise.all(Array.from({ length: 8 }, () => repo.count(emptyTree())));
     expect(new Set(counts).size).toBe(1);
   });
 
@@ -155,7 +149,9 @@ describe('DuckdbSourceAdapter', () => {
   });
 
   it('fails at startup when the Parquet files are missing', async () => {
-    await expect(DuckdbSourceAdapter.create(join(dir, 'missing'))).rejects.toThrow();
+    await expect(
+      DuckdbSourceAdapter.create(join(tmpdir(), 'waymark-missing-source'))
+    ).rejects.toThrow();
   });
 });
 

@@ -1,7 +1,8 @@
-import { describe, expect, it, beforeEach } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Hono } from 'hono';
-import { SqliteSourceAdapter } from '../db/source/sqlite';
-import { initSourceAdapter, getEntityRepo } from '../db/source/index';
+import type { DuckdbSourceAdapter } from '../db/source/duckdb';
+import { initSourceAdapter } from '../db/source/index';
+import { createTestSource } from '../db/source/testSource';
 import { entitiesExportHandler } from './entitiesHandler';
 import type { Entity, Metadata } from '../schemas/entity';
 
@@ -35,14 +36,20 @@ function dataRows(csv: string): string[] {
 
 describe('entitiesExportHandler', () => {
   let app: ReturnType<typeof buildApp>;
+  let source: DuckdbSourceAdapter;
 
-  beforeEach(async () => {
-    initSourceAdapter(new SqliteSourceAdapter(':memory:', true));
+  beforeAll(async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => i + 1);
+    source = await createTestSource({
+      entities: ids.map(id => makeEntity(id)),
+      metadata: ids.map(id => makeMetadata(id, 'author', `dev${id}`)),
+    });
+    initSourceAdapter(source);
     app = buildApp();
-    const repo = getEntityRepo();
-    for (let id = 1; id <= 10; id++) {
-      await repo.upsert(makeEntity(id), [makeMetadata(id, 'author', `dev${id}`)]);
-    }
+  });
+
+  afterAll(async () => {
+    await source.close();
   });
 
   it('exports every matching row with a CSV content type and attachment filename', async () => {
