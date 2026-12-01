@@ -1,9 +1,23 @@
 import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection, DuckDBValue } from '@duckdb/node-api';
-import type { InListFragment, SourceDataAdapter, SqlParam } from './adapter';
 import { CONTRACT_COLUMNS, LINEAGE_SCHEMA } from '../../domain/lineage';
 import { LatestSnapshotSchema, SnapshotManifestSchema } from '../../schemas/pipelineSnapshot';
 import { secretStatements } from './duckdbStorage';
+
+export type SqlParam = string | number | null;
+
+export type InListFragment = { sql: string; params: SqlParam[] };
+
+/**
+ * Membership test for an id list as ONE bound parameter: the attach-metadata path's id lists
+ * span whole filtered populations, too many ids for a placeholder each.
+ */
+export function idInList(column: string, ids: number[]): InListFragment {
+  return {
+    sql: `${column} IN (SELECT unnest(from_json(?, '["BIGINT"]')))`,
+    params: [JSON.stringify(ids)],
+  };
+}
 
 /** Parse a duckdb source URL to the folder DuckDB reads Parquet from. */
 export function parseParquetLocation(url: string): string {
@@ -223,7 +237,7 @@ async function registerTables(
  * and `az://` URLs take credentials from the environment (duckdbStorage.ts).
  * The snapshot is resolved once, at startup. Strictly read-only.
  */
-export class DuckdbSourceAdapter implements SourceDataAdapter {
+export class DuckdbSourceAdapter {
   private constructor(
     private instance: DuckDBInstance,
     private registered: Registered
@@ -276,6 +290,7 @@ export class DuckdbSourceAdapter implements SourceDataAdapter {
     }
   }
 
+  /** Run a SELECT with `?` positional placeholders and return all matching rows. */
   async query<T extends Record<string, unknown>>(
     sql: string,
     params: SqlParam[] = []
@@ -286,18 +301,12 @@ export class DuckdbSourceAdapter implements SourceDataAdapter {
     });
   }
 
-  async validateConnection(): Promise<void> {
+  /** Fail fast at startup when the snapshot has no readable `entities` table. */
+  async validate(): Promise<void> {
     await this.query('SELECT 1 FROM entities LIMIT 1');
   }
 
   async close(): Promise<void> {
     this.instance.closeSync();
-  }
-
-  inList(column: string, ids: number[]): InListFragment {
-    return {
-      sql: `${column} IN (SELECT unnest(from_json(?, '["BIGINT"]')))`,
-      params: [JSON.stringify(ids)],
-    };
   }
 }

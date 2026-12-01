@@ -51,7 +51,7 @@ import {
 const config = loadConfig();
 
 const sourceAdapter = await DuckdbSourceAdapter.create(config.sourceDb.url);
-await sourceAdapter.validateConnection();
+await sourceAdapter.validate();
 initSourceAdapter(sourceAdapter);
 
 const appStateRepo = createAppStateRepo(config.appDb);

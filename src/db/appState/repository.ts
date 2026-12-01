@@ -12,7 +12,7 @@ import type { Waymark, WaymarkInput } from '../../schemas/waymark';
  * AppStateRepository — interface for Dev Waymark-owned application state.
  *
  * All Dev Waymark state is stored exclusively through this interface. Source
- * data never flows through here — that lives in the SourceDataAdapter.
+ * data never flows through here — it is read from the pipeline snapshot in src/db/source/.
  */
 export interface AppStateRepository {
   /**

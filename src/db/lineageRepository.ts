@@ -1,4 +1,4 @@
-import type { SourceDataAdapter } from './source/adapter';
+import type { DuckdbSourceAdapter } from './source/duckdb';
 import { ColumnMapSchema, LineageRowSchema, SourceRefsSchema } from '../schemas/lineage';
 import type { ColumnMap, LineageRow, ParentGroup, SourceRef } from '../schemas/lineage';
 import { JSON_PATH_PATTERN } from '../domain/columnLineage';
@@ -64,7 +64,7 @@ function tableRef(table: string): string {
 }
 
 // Ids travel as one JSON-encoded parameter, so a hop of thousands of rows is
-// still a single bind (the same approach as DuckdbSourceAdapter.inList).
+// still a single bind (the same approach as idInList in source/duckdb.ts).
 function idMatch(table: string): string {
   const ids = `unnest(from_json(?, '["VARCHAR"]'))`;
   const column = idColumnFor(table);
@@ -114,7 +114,7 @@ function parseRow(raw: { row_id: string; row: string }): LineageRow {
 }
 
 export function createLineageRepository(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   lineageTables: string[],
   rawColumnMaps: Record<string, string> = {}
 ): LineageRepository {

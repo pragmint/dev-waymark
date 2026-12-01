@@ -5,7 +5,7 @@ import type { TestRows } from './source/testSource';
 import { createEntityRepository } from './entityRepository';
 import { emptyTree, makeGroup, makeLeaf } from '../schemas/filterTree';
 import type { Entity, Metadata } from '../schemas/entity';
-import type { SqlParam } from './source/adapter';
+import type { SqlParam } from './source/duckdb';
 
 // Each test adds its entities, then opens them as a DuckDB source (testSource.ts) to query.
 

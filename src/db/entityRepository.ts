@@ -1,4 +1,5 @@
-import type { SourceDataAdapter, SqlParam } from './source/adapter';
+import { idInList } from './source/duckdb';
+import type { DuckdbSourceAdapter, SqlParam } from './source/duckdb';
 import { EntitySchema, MetadataSchema, MetadataValueTypeSchema } from '../schemas/entity';
 import type {
   Entity,
@@ -157,13 +158,13 @@ function buildWhereFromTree(tree: FilterTree): WhereResult {
 }
 
 async function attachMetadata(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   entities: Entity[],
   keys?: string[]
 ): Promise<EntityWithMetadata[]> {
   if (entities.length === 0) return [];
 
-  const { sql: inSql, params: inParams } = adapter.inList(
+  const { sql: inSql, params: inParams } = idInList(
     'entity_id',
     entities.map(e => e.id)
   );
@@ -235,7 +236,7 @@ function buildMetaFilters(rows: MetaValueRow[], distinctLimit: number): Availabl
 }
 
 async function buildEntityFieldFilters(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   populationCondition: string,
   params: SqlParam[]
 ): Promise<AvailableFilter[]> {
@@ -260,16 +261,16 @@ async function buildEntityFieldFilters(
 const CACHE_TTL_MS = 30_000;
 const CACHE_MAX_ENTRIES = 300;
 
-// Keyed by adapter identity (not a module-level singleton) so each adapter —
-// each test's own source, or the process's long-lived one
-// — gets its own isolated cache. A shared cache keyed only on tree+options
-// would leak results across unrelated adapters/tests.
+// Keyed by source instance (not a module-level singleton) so each snapshot
+// opened — each test's own source, or the process's long-lived one — gets its
+// own isolated cache. A shared cache keyed only on tree+options would leak
+// results across unrelated sources/tests.
 const cachesByAdapter = new WeakMap<
-  SourceDataAdapter,
+  DuckdbSourceAdapter,
   { availableFilters: TtlCache<AvailableFilter[]>; metadataKeys: TtlCache<string[]> }
 >();
 
-function getCaches(adapter: SourceDataAdapter) {
+function getCaches(adapter: DuckdbSourceAdapter) {
   let caches = cachesByAdapter.get(adapter);
   if (!caches) {
     caches = {
@@ -282,7 +283,7 @@ function getCaches(adapter: SourceDataAdapter) {
 }
 
 async function fetchMetadataKeys(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   entityType: string
 ): Promise<string[]> {
   const rows = await adapter.query<{ key: string }>(
@@ -297,7 +298,7 @@ async function fetchMetadataKeys(
 }
 
 async function fetchAvailableFilters(
-  adapter: SourceDataAdapter,
+  adapter: DuckdbSourceAdapter,
   tree: FilterTree,
   opts: { allDistinctValues?: boolean }
 ): Promise<AvailableFilter[]> {
@@ -361,7 +362,7 @@ export type PagedEntities = {
 
 export type EntityRepository = ReturnType<typeof createEntityRepository>;
 
-export function createEntityRepository(adapter: SourceDataAdapter) {
+export function createEntityRepository(adapter: DuckdbSourceAdapter) {
   return {
     // `opts.keys` scopes the metadata fetched per entity to a known subset
     // (e.g. the fields a chart's config actually reads) instead of every key —

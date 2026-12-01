@@ -6,6 +6,7 @@ import { emptyTree, makeGroup, makeLeaf, makeNot } from '../../schemas/filterTre
 import type { FilterTree } from '../../schemas/filterTree';
 import {
   DuckdbSourceAdapter,
+  idInList,
   parseParquetLocation,
   rawLocationFor,
   tableNamesFromPaths,
@@ -129,7 +130,7 @@ describe('DuckdbSourceAdapter', () => {
 
   it('handles an id list too long for per-id placeholders', async () => {
     const ids = Array.from({ length: 70000 }, (_, i) => i + 1);
-    const { sql, params } = duckdb.inList('id', ids);
+    const { sql, params } = idInList('id', ids);
     const rows = await duckdb.query<{ total: number }>(
       `SELECT COUNT(*) AS total FROM entities WHERE ${sql}`,
       params
