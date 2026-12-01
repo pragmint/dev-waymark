@@ -50,7 +50,7 @@ Any new visualization template must work across every `DateRangePeriod` (`all`, 
 
 Two stores, kept apart:
 
-- **Source** (read-only): a pipeline snapshot of Parquet files, opened by `src/db/source/duckdb.ts` from `DEV_WAYMARK_SOURCE_DB_URL` (a local folder, `s3://` or `az://`; defaults to `fixtures/golden/bucket/`). Entities are read only through `src/db/entityRepository.ts`, lineage through `src/db/lineageRepository.ts`. Waymark never writes to it.
+- **Source** (read-only): a pipeline snapshot of Parquet files, opened by `src/db/source/duckdb.ts` from `DEV_WAYMARK_SOURCE_URL` (a local folder, `s3://` or `az://`; defaults to `fixtures/golden/bucket/`). Entities are read only through `src/db/entityRepository.ts`, lineage through `src/db/lineageRepository.ts`. Waymark never writes to it.
 - **App state** (visualizations, presets, waymarks): SQLite by default (`dev-waymark-app.sqlite`), or Postgres via `DEV_WAYMARK_APP_DB_ADAPTER`/`DEV_WAYMARK_APP_DB_URL`. Accessed through `src/db/appState/`.
 
 Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e2e reads the committed `fixtures/e2e/bucket/`.

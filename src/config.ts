@@ -5,10 +5,10 @@ const AppDbAdapterSchema = z.enum(['sqlite', 'postgres']);
 const ConfigSchema = z.object({
   port: z.number(),
   // Enables the e2e test harness: truncates the app-state DB at boot and mounts
-  // the /test/* seeding endpoints Playwright uses. Has no effect on the source DB.
+  // the /test/* seeding endpoints Playwright uses. Has no effect on the source.
   testMode: z.boolean(),
   // A pipeline snapshot, read through DuckDB (src/db/source/duckdb.ts).
-  sourceDb: z.object({ url: z.string().min(1) }),
+  source: z.object({ url: z.string().min(1) }),
   appDb: z.object({
     adapter: AppDbAdapterSchema,
     url: z.string().min(1),
@@ -32,22 +32,40 @@ export function parseSqliteUrl(url: string): string {
   return url;
 }
 
+// The source used to be any of several databases, named by these settings.
+const LEGACY_SOURCE_URL_VAR = 'DEV_WAYMARK_SOURCE_DB_URL';
+const DATABASE_URL = /^(sqlite|postgres|postgresql|redshift|mysql):/i;
+
+/**
+ * The snapshot to read: `DEV_WAYMARK_SOURCE_URL`, else the pre-rename `DEV_WAYMARK_SOURCE_DB_URL`
+ * (with a warning), else the golden fixture. Paths are relative to the working directory, so the
+ * default only resolves from the repo root. A database URL left in an old .env fails here, with
+ * a message, rather than as a DuckDB error at startup.
+ */
+export function resolveSourceUrl(
+  env: Record<string, string | undefined>,
+  warn: (message: string) => void = console.warn
+): string {
+  const legacy = env[LEGACY_SOURCE_URL_VAR];
+  if (!env.DEV_WAYMARK_SOURCE_URL && legacy) {
+    warn(`${LEGACY_SOURCE_URL_VAR} is deprecated; rename it to DEV_WAYMARK_SOURCE_URL.`);
+  }
+  const url = env.DEV_WAYMARK_SOURCE_URL || legacy || DEFAULT_SOURCE_URL;
+  const scheme = DATABASE_URL.exec(url)?.[1];
+  if (scheme) {
+    // Name only the scheme: a database URL can carry a password.
+    throw new Error(
+      `The source must be a pipeline snapshot (a folder, s3:// or az:// URL), not a ${scheme} ` +
+        'database: the source is always read through DuckDB. See .env.example.'
+    );
+  }
+  return url;
+}
+
 export function loadConfig(): Config {
   const port = parseInt(process.env.PORT ?? '3000', 10);
 
-  // Source DB — default to the golden fixture (fixtures/golden/bucket/), a pipeline snapshot
-  // read through DuckDB, when no source is configured. Paths are relative to the working
-  // directory, so the default only resolves from the repo root.
-  const sourceUrl = process.env.DEV_WAYMARK_SOURCE_DB_URL ?? DEFAULT_SOURCE_URL;
-  // The source used to be any of several databases; fail clearly on an old .env naming one.
-  const legacyAdapter = process.env.DEV_WAYMARK_SOURCE_DB_ADAPTER;
-  if (legacyAdapter && legacyAdapter !== 'duckdb') {
-    throw new Error(
-      `DEV_WAYMARK_SOURCE_DB_ADAPTER=${legacyAdapter} is no longer supported: the source is ` +
-        'always a pipeline snapshot read through DuckDB. Remove the setting and point ' +
-        'DEV_WAYMARK_SOURCE_DB_URL at the snapshot.'
-    );
-  }
+  const sourceUrl = resolveSourceUrl(process.env);
 
   // App state DB — default to local sqlite when not configured
   const rawAppAdapter = process.env.DEV_WAYMARK_APP_DB_ADAPTER ?? 'sqlite';
@@ -58,7 +76,7 @@ export function loadConfig(): Config {
   return ConfigSchema.parse({
     port,
     testMode,
-    sourceDb: { url: sourceUrl },
+    source: { url: sourceUrl },
     appDb: { adapter: rawAppAdapter, url: appUrl },
   });
 }

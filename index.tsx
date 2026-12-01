@@ -50,7 +50,7 @@ import {
 
 const config = loadConfig();
 
-const sourceAdapter = await DuckdbSourceAdapter.create(config.sourceDb.url);
+const sourceAdapter = await DuckdbSourceAdapter.create(config.source.url);
 await sourceAdapter.validate();
 initSourceAdapter(sourceAdapter);
 

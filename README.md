@@ -52,7 +52,7 @@ Unless otherwise configured, the server runs at `http://localhost:4040`
 
 ### Source database
 
-The source is a pipeline snapshot of Parquet files, read through DuckDB: a bucket root with a `latest.json`, a snapshot manifest, or a plain folder of `<table>.parquet` files, set with `DEV_WAYMARK_SOURCE_DB_URL`. Its tables are defined in [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md); `entities` and `entity_metadata` must be there when the app starts.
+The source is a pipeline snapshot of Parquet files, read through DuckDB: a bucket root with a `latest.json`, a snapshot manifest, or a plain folder of `<table>.parquet` files, set with `DEV_WAYMARK_SOURCE_URL`. Its tables are defined in [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md); `entities` and `entity_metadata` must be there when the app starts.
 
 Dev Waymark never writes to the source. Its test data comes as committed pipeline snapshots instead: the golden dataset (see [Golden dataset](#golden-dataset)), and a tiny e2e one in `fixtures/e2e/bucket/`, which every Playwright server reads.
 
@@ -61,7 +61,7 @@ Dev Waymark never writes to the source. Its test data comes as committed pipelin
 [`pipeline/`](pipeline/README.md) is a separate Python project that extracts GitHub and Jira and builds the `entities` and `entity_metadata` tables as Parquet snapshots in a bucket, with row-level lineage back to the raw records. Point the DuckDB adapter at the bucket to read it:
 
 ```bash
-DEV_WAYMARK_SOURCE_DB_URL=/tmp/waymark-bucket bun dev
+DEV_WAYMARK_SOURCE_URL=/tmp/waymark-bucket bun dev
 ```
 
 Lineage pages live at `/lineage/<table>/<_row_id>`. Start with the pipeline's [quick start](pipeline/README.md#quick-start); [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md) defines the tables it writes.

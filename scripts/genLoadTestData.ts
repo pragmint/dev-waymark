@@ -3,7 +3,7 @@
  * the DuckDB source reads like any snapshot (no lineage).
  *
  * Usage: bun scripts/genLoadTestData.ts [out-dir]   (default ./big-test-source)
- * Then:  DEV_WAYMARK_SOURCE_DB_URL=./big-test-source bun dev
+ * Then:  DEV_WAYMARK_SOURCE_URL=./big-test-source bun dev
  */
 
 import { DuckDBInstance } from '@duckdb/node-api';

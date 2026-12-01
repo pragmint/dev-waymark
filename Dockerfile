@@ -18,7 +18,7 @@ WORKDIR /app
 #   - GHA: no .env exists in the checked-out repo, so the workflow passes
 #     these as --build-arg, sourced from the org's secrets/variables. If no
 #     .env was copied in, synthesize one from the args instead.
-ARG DEV_WAYMARK_SOURCE_DB_URL=""
+ARG DEV_WAYMARK_SOURCE_URL=""
 ARG DEV_WAYMARK_APP_DB_ADAPTER=""
 ARG DEV_WAYMARK_APP_DB_URL=""
 ARG LOG_LEVEL=""
@@ -37,7 +37,7 @@ RUN bun -e "import { DuckDBInstance } from '@duckdb/node-api'; \
 
 RUN if [ ! -f ./dist/.env ]; then \
       { \
-        echo "DEV_WAYMARK_SOURCE_DB_URL=$DEV_WAYMARK_SOURCE_DB_URL"; \
+        echo "DEV_WAYMARK_SOURCE_URL=$DEV_WAYMARK_SOURCE_URL"; \
         echo "DEV_WAYMARK_APP_DB_ADAPTER=$DEV_WAYMARK_APP_DB_ADAPTER"; \
         echo "DEV_WAYMARK_APP_DB_URL=$DEV_WAYMARK_APP_DB_URL"; \
         echo "LOG_LEVEL=$LOG_LEVEL"; \

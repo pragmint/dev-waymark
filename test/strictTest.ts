@@ -22,10 +22,8 @@ const APP_DB_DEFAULTS: Record<string, string> = {
 
 // The source is always a committed fixture, read-only, so workers share it and .env.e2e can't
 // change it: the e2e one (fixtures/e2e/bucket/) unless a spec picks another `sourceFixture`.
-// The adapter is set only to override a stale one Bun would load from a developer's .env.
 const E2E_SOURCE: Record<string, string> = {
-  DEV_WAYMARK_SOURCE_DB_ADAPTER: 'duckdb',
-  DEV_WAYMARK_SOURCE_DB_URL: resolve('fixtures/e2e/bucket'),
+  DEV_WAYMARK_SOURCE_URL: resolve('fixtures/e2e/bucket'),
 };
 
 function tryConnect(port: number, timeoutMs: number): Promise<boolean> {
@@ -217,7 +215,7 @@ async function prepareSource(
   const bucket = await writeLineageFixture(root);
   return {
     env: {
-      DEV_WAYMARK_SOURCE_DB_URL: bucket,
+      DEV_WAYMARK_SOURCE_URL: bucket,
     },
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };

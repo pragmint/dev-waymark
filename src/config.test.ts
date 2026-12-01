@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { loadConfig, parseSqliteUrl } from './config';
+import { loadConfig, parseSqliteUrl, resolveSourceUrl } from './config';
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void) {
   const originals: Record<string, string | undefined> = {};
@@ -42,7 +42,7 @@ describe('parseSqliteUrl', () => {
 describe('loadConfig', () => {
   const cleanEnv = {
     PORT: undefined,
-    DEV_WAYMARK_SOURCE_DB_ADAPTER: undefined,
+    DEV_WAYMARK_SOURCE_URL: undefined,
     DEV_WAYMARK_SOURCE_DB_URL: undefined,
     DEV_WAYMARK_APP_DB_ADAPTER: undefined,
     DEV_WAYMARK_APP_DB_URL: undefined,
@@ -52,7 +52,7 @@ describe('loadConfig', () => {
     withEnv(cleanEnv, () => {
       const config = loadConfig();
       expect(config.port).toBe(3000);
-      expect(config.sourceDb.url).toBe('fixtures/golden/bucket');
+      expect(config.source.url).toBe('fixtures/golden/bucket');
       expect(config.appDb.adapter).toBe('sqlite');
       expect(config.appDb.url).toBe('sqlite:///dev-waymark-app.sqlite');
     });
@@ -65,20 +65,8 @@ describe('loadConfig', () => {
   });
 
   it('reads the source URL', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_URL: 's3://bucket/waymark' }, () => {
-      expect(loadConfig().sourceDb.url).toBe('s3://bucket/waymark');
-    });
-  });
-
-  it('accepts the duckdb source adapter setting', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_ADAPTER: 'duckdb' }, () => {
-      expect(loadConfig().sourceDb.url).toBe('fixtures/golden/bucket');
-    });
-  });
-
-  it('rejects any other source adapter setting', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_ADAPTER: 'postgres' }, () => {
-      expect(() => loadConfig()).toThrow('no longer supported');
+    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_URL: 's3://bucket/waymark' }, () => {
+      expect(loadConfig().source.url).toBe('s3://bucket/waymark');
     });
   });
 
@@ -108,18 +96,48 @@ describe('source and app DB independence', () => {
   it('source URL and app URL are separate config values', () => {
     withEnv(
       {
-        DEV_WAYMARK_SOURCE_DB_URL: 'fixtures/e2e/bucket',
+        DEV_WAYMARK_SOURCE_URL: 'fixtures/e2e/bucket',
+        DEV_WAYMARK_SOURCE_DB_URL: undefined,
         DEV_WAYMARK_APP_DB_URL: 'sqlite:///app.sqlite',
-        DEV_WAYMARK_SOURCE_DB_ADAPTER: undefined,
         DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
         PORT: undefined,
       },
       () => {
         const config = loadConfig();
-        expect(config.sourceDb.url).toBe('fixtures/e2e/bucket');
+        expect(config.source.url).toBe('fixtures/e2e/bucket');
         expect(config.appDb.url).toBe('sqlite:///app.sqlite');
-        expect(config.sourceDb.url).not.toBe(config.appDb.url);
+        expect(config.source.url).not.toBe(config.appDb.url);
       }
     );
+  });
+});
+
+describe('resolveSourceUrl', () => {
+  const noWarn = () => {};
+
+  it('defaults to the golden fixture', () => {
+    expect(resolveSourceUrl({}, noWarn)).toBe('fixtures/golden/bucket');
+  });
+
+  it('reads the pre-rename variable, with a warning', () => {
+    const warnings: string[] = [];
+    const url = resolveSourceUrl({ DEV_WAYMARK_SOURCE_DB_URL: 'az://c/w' }, m => warnings.push(m));
+    expect(url).toBe('az://c/w');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('DEV_WAYMARK_SOURCE_URL');
+  });
+
+  it('prefers the new variable over the old one, without a warning', () => {
+    const warnings: string[] = [];
+    const env = { DEV_WAYMARK_SOURCE_URL: 'new', DEV_WAYMARK_SOURCE_DB_URL: 'old' };
+    expect(resolveSourceUrl(env, m => warnings.push(m))).toBe('new');
+    expect(warnings).toEqual([]);
+  });
+
+  it('rejects a database URL without echoing it', () => {
+    const env = { DEV_WAYMARK_SOURCE_DB_URL: 'postgresql://user:secret@host/db' };
+    expect(() => resolveSourceUrl(env, noWarn)).toThrow('not a postgresql database');
+    expect(() => resolveSourceUrl(env, noWarn)).not.toThrow('secret');
+    expect(() => resolveSourceUrl({ DEV_WAYMARK_SOURCE_URL: 'sqlite:///x' }, noWarn)).toThrow();
   });
 });
