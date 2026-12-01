@@ -27,9 +27,6 @@ function resolve(c: Context): Resolved {
   const repo = getLineageRepo();
   const table = c.req.param('table') ?? '';
   const rowId = c.req.param('rowId') ?? '';
-  if (!repo) {
-    return { ok: false, message: 'Lineage is available only when Waymark reads a pipeline run.' };
-  }
   if (!repo.hasTable(table)) return { ok: false, message: `There is no table ${table}.` };
   if (!isValidRowId(table, rowId)) {
     return { ok: false, message: `${rowId} is not a row id of ${table}.` };

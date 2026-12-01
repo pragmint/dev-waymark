@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-const SourceDbAdapterSchema = z.enum(['sqlite', 'postgres', 'redshift', 'duckdb']);
 const AppDbAdapterSchema = z.enum(['sqlite', 'postgres']);
 
 const ConfigSchema = z.object({
@@ -8,11 +7,8 @@ const ConfigSchema = z.object({
   // Enables the e2e test harness: truncates the app-state DB at boot and mounts
   // the /test/* seeding endpoints Playwright uses. Has no effect on the source DB.
   testMode: z.boolean(),
-  sourceDb: z.object({
-    adapter: SourceDbAdapterSchema,
-    url: z.string().min(1),
-    name: z.string(),
-  }),
+  // A pipeline snapshot, read through DuckDB (src/db/source/duckdb.ts).
+  sourceDb: z.object({ url: z.string().min(1) }),
   appDb: z.object({
     adapter: AppDbAdapterSchema,
     url: z.string().min(1),
@@ -23,7 +19,6 @@ export type Config = z.infer<typeof ConfigSchema>;
 
 /** The golden fixture: what `bun dev` reads when no source is configured. */
 export const DEFAULT_SOURCE_URL = 'fixtures/golden/bucket';
-export type SourceDbAdapter = z.infer<typeof SourceDbAdapterSchema>;
 export type AppDbAdapter = z.infer<typeof AppDbAdapterSchema>;
 
 /**
@@ -43,9 +38,16 @@ export function loadConfig(): Config {
   // Source DB — default to the golden fixture (fixtures/golden/bucket/), a pipeline snapshot
   // read through DuckDB, when no source is configured. Paths are relative to the working
   // directory, so the default only resolves from the repo root.
-  const rawSourceAdapter = process.env.DEV_WAYMARK_SOURCE_DB_ADAPTER ?? 'duckdb';
   const sourceUrl = process.env.DEV_WAYMARK_SOURCE_DB_URL ?? DEFAULT_SOURCE_URL;
-  const sourceName = process.env.DEV_WAYMARK_SOURCE_DB_NAME ?? 'default';
+  // The source used to be any of several databases; fail clearly on an old .env naming one.
+  const legacyAdapter = process.env.DEV_WAYMARK_SOURCE_DB_ADAPTER;
+  if (legacyAdapter && legacyAdapter !== 'duckdb') {
+    throw new Error(
+      `DEV_WAYMARK_SOURCE_DB_ADAPTER=${legacyAdapter} is no longer supported: the source is ` +
+        'always a pipeline snapshot read through DuckDB. Remove the setting and point ' +
+        'DEV_WAYMARK_SOURCE_DB_URL at the snapshot.'
+    );
+  }
 
   // App state DB — default to local sqlite when not configured
   const rawAppAdapter = process.env.DEV_WAYMARK_APP_DB_ADAPTER ?? 'sqlite';
@@ -56,11 +58,7 @@ export function loadConfig(): Config {
   return ConfigSchema.parse({
     port,
     testMode,
-    sourceDb: {
-      adapter: rawSourceAdapter,
-      url: sourceUrl,
-      name: sourceName,
-    },
+    sourceDb: { url: sourceUrl },
     appDb: { adapter: rawAppAdapter, url: appUrl },
   });
 }

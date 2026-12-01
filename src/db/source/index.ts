@@ -21,9 +21,8 @@ export function getEntityRepo(): EntityRepository {
   return createEntityRepository(getSourceAdapter());
 }
 
-/** Lineage over the source tables, or null when the source isn't a pipeline run. */
-export function getLineageRepo(): LineageRepository | null {
+/** Lineage over the source tables. */
+export function getLineageRepo(): LineageRepository {
   const adapter = getSourceAdapter();
-  const tables = adapter.listLineageTables?.();
-  return tables ? createLineageRepository(adapter, tables, adapter.listColumnMaps?.() ?? {}) : null;
+  return createLineageRepository(adapter, adapter.listLineageTables(), adapter.listColumnMaps());
 }

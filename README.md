@@ -52,7 +52,7 @@ Unless otherwise configured, the server runs at `http://localhost:4040`
 
 ### Source database
 
-By default Dev Waymark never creates or migrates the source database schema. The expected schema is documented in `src/db/source/schema.ts`, and a configured source (SQLite file, remote Postgres, Redshift, or a Parquet folder read by DuckDB) must have the `entities` and `entity_metadata` data in place before the app starts.
+The source is a pipeline snapshot of Parquet files, read through DuckDB: a bucket root with a `latest.json`, a snapshot manifest, or a plain folder of `<table>.parquet` files, set with `DEV_WAYMARK_SOURCE_DB_URL`. Its tables are defined in [`pipeline/CONTRACT.md`](pipeline/CONTRACT.md); `entities` and `entity_metadata` must be there when the app starts.
 
 Dev Waymark never writes to the source. Its test data comes as committed pipeline snapshots instead: the golden dataset (see [Golden dataset](#golden-dataset)), and a tiny e2e one in `fixtures/e2e/bucket/`, which every Playwright server reads.
 
@@ -163,17 +163,17 @@ Server-side rendered web app built with **Hono** + **Bun**, JSX templating, no c
 
 Dev Waymark separates **source data** from **application state**:
 
-| Concern                           | Owner             | Adapters                           | Default                  |
-| --------------------------------- | ----------------- | ---------------------------------- | ------------------------ |
-| Source data (entities + metadata) | External / client | SQLite, Postgres, Redshift, DuckDB | `fixtures/golden/bucket` |
-| App state (presets, views, etc.)  | Dev Waymark       | SQLite, Postgres                   | `dev-waymark-app.sqlite` |
+| Concern                           | Owner             | Adapters                  | Default                  |
+| --------------------------------- | ----------------- | ------------------------- | ------------------------ |
+| Source data (entities + metadata) | External / client | DuckDB (Parquet snapshot) | `fixtures/golden/bucket` |
+| App state (presets, views, etc.)  | Dev Waymark       | SQLite, Postgres          | `dev-waymark-app.sqlite` |
 
 The two databases are configured independently and can live on different servers. Dev Waymark never creates, migrates or writes to the source.
 
 ### Data flow
 
 ```
-Source DB (SQLite / Postgres / Redshift / DuckDB)
+Pipeline snapshot (Parquet, read by DuckDB)
     ↓  SourceDataAdapter
 entityRepository (EAV queries, filters)
     ↓
@@ -186,8 +186,7 @@ Application state writes flow through `AppStateRepository`, never through the so
 
 - **`index.tsx`** — Entry point. Loads config, initialises adapters, wires routes.
 - **`src/config.ts`** — Centralised environment config. Single place to read all env vars.
-- **`src/db/source/`** — `SourceDataAdapter` interface + SQLite / Postgres / Redshift / DuckDB implementations.
-- **`src/db/source/schema.ts`** — Documented source schema DDL, in both SQLite and Postgres flavours. Applied to an in-memory SQLite source.
+- **`src/db/source/`** — `SourceDataAdapter` interface and its DuckDB implementation, which reads pipeline snapshots.
 - **`src/db/sqliteUtils.ts`** — `runSql()` helper for executing multi-statement DDL blocks.
 - **`src/db/appState/`** — `AppStateRepository` interface + SQLite / Postgres implementations.
 - **`src/db/appState/migrations/`** — App-state migration files (one per feature).
@@ -197,12 +196,6 @@ Application state writes flow through `AppStateRepository`, never through the so
 - **`src/schemas/`** — Shared Zod schemas and inferred types.
 - **`src/frontend/`** — JSX page/component templates and client-side scripts.
 - **`pipeline/`** — The Python data pipeline that builds the source tables. Separate from the app; see [Data pipeline](#data-pipeline).
-
-### Adding a new source adapter
-
-1. Create `src/db/source/<name>.ts` implementing `SourceDataAdapter`.
-2. Add the adapter name to `SourceDbAdapterSchema` in `src/config.ts`.
-3. Add a case to `createSourceAdapter()` in `src/db/source/factory.ts`.
 
 ### Adding a new app state adapter
 

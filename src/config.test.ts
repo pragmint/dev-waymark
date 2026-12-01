@@ -44,7 +44,6 @@ describe('loadConfig', () => {
     PORT: undefined,
     DEV_WAYMARK_SOURCE_DB_ADAPTER: undefined,
     DEV_WAYMARK_SOURCE_DB_URL: undefined,
-    DEV_WAYMARK_SOURCE_DB_NAME: undefined,
     DEV_WAYMARK_APP_DB_ADAPTER: undefined,
     DEV_WAYMARK_APP_DB_URL: undefined,
   };
@@ -53,9 +52,7 @@ describe('loadConfig', () => {
     withEnv(cleanEnv, () => {
       const config = loadConfig();
       expect(config.port).toBe(3000);
-      expect(config.sourceDb.adapter).toBe('duckdb');
       expect(config.sourceDb.url).toBe('fixtures/golden/bucket');
-      expect(config.sourceDb.name).toBe('default');
       expect(config.appDb.adapter).toBe('sqlite');
       expect(config.appDb.url).toBe('sqlite:///dev-waymark-app.sqlite');
     });
@@ -67,21 +64,22 @@ describe('loadConfig', () => {
     });
   });
 
-  it('reads explicit source DB config', () => {
-    withEnv(
-      {
-        ...cleanEnv,
-        DEV_WAYMARK_SOURCE_DB_ADAPTER: 'postgres',
-        DEV_WAYMARK_SOURCE_DB_URL: 'postgresql://user:pass@localhost:5432/mydb',
-        DEV_WAYMARK_SOURCE_DB_NAME: 'analytics',
-      },
-      () => {
-        const config = loadConfig();
-        expect(config.sourceDb.adapter).toBe('postgres');
-        expect(config.sourceDb.url).toBe('postgresql://user:pass@localhost:5432/mydb');
-        expect(config.sourceDb.name).toBe('analytics');
-      }
-    );
+  it('reads the source URL', () => {
+    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_URL: 's3://bucket/waymark' }, () => {
+      expect(loadConfig().sourceDb.url).toBe('s3://bucket/waymark');
+    });
+  });
+
+  it('accepts the duckdb source adapter setting', () => {
+    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_ADAPTER: 'duckdb' }, () => {
+      expect(loadConfig().sourceDb.url).toBe('fixtures/golden/bucket');
+    });
+  });
+
+  it('rejects any other source adapter setting', () => {
+    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_ADAPTER: 'postgres' }, () => {
+      expect(() => loadConfig()).toThrow('no longer supported');
+    });
   });
 
   it('reads explicit app DB config', () => {
@@ -99,29 +97,6 @@ describe('loadConfig', () => {
     );
   });
 
-  it('source and app DB can be different adapters', () => {
-    withEnv(
-      {
-        ...cleanEnv,
-        DEV_WAYMARK_SOURCE_DB_ADAPTER: 'redshift',
-        DEV_WAYMARK_SOURCE_DB_URL: 'redshift://user:pass@host:5439/warehouse',
-        DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
-        DEV_WAYMARK_APP_DB_URL: 'sqlite:///dev-waymark-app.sqlite',
-      },
-      () => {
-        const config = loadConfig();
-        expect(config.sourceDb.adapter).toBe('redshift');
-        expect(config.appDb.adapter).toBe('sqlite');
-      }
-    );
-  });
-
-  it('rejects unknown source adapter', () => {
-    withEnv({ ...cleanEnv, DEV_WAYMARK_SOURCE_DB_ADAPTER: 'oracle' }, () => {
-      expect(() => loadConfig()).toThrow();
-    });
-  });
-
   it('rejects unknown app adapter', () => {
     withEnv({ ...cleanEnv, DEV_WAYMARK_APP_DB_ADAPTER: 'mysql' }, () => {
       expect(() => loadConfig()).toThrow();
@@ -133,16 +108,15 @@ describe('source and app DB independence', () => {
   it('source URL and app URL are separate config values', () => {
     withEnv(
       {
-        DEV_WAYMARK_SOURCE_DB_URL: 'sqlite:///source.sqlite',
+        DEV_WAYMARK_SOURCE_DB_URL: 'fixtures/e2e/bucket',
         DEV_WAYMARK_APP_DB_URL: 'sqlite:///app.sqlite',
-        DEV_WAYMARK_SOURCE_DB_ADAPTER: 'sqlite',
+        DEV_WAYMARK_SOURCE_DB_ADAPTER: undefined,
         DEV_WAYMARK_APP_DB_ADAPTER: 'sqlite',
         PORT: undefined,
-        DEV_WAYMARK_SOURCE_DB_NAME: undefined,
       },
       () => {
         const config = loadConfig();
-        expect(config.sourceDb.url).toBe('sqlite:///source.sqlite');
+        expect(config.sourceDb.url).toBe('fixtures/e2e/bucket');
         expect(config.appDb.url).toBe('sqlite:///app.sqlite');
         expect(config.sourceDb.url).not.toBe(config.appDb.url);
       }

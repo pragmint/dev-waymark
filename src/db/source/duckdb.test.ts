@@ -10,10 +10,8 @@ import {
   rawLocationFor,
   tableNamesFromPaths,
 } from './duckdb';
-import type { SourceDataAdapter } from './adapter';
 import { e2eValues } from './goldenFixture/e2eValues';
 import { E2E_BUCKET_DIR } from './goldenFixture/goldenFixture';
-import { SqliteSourceAdapter } from './sqlite';
 
 // The repository's queries over the committed e2e fixture, checked against its values
 // (e2eValues.ts) worked out here directly.
@@ -144,10 +142,6 @@ describe('DuckdbSourceAdapter', () => {
     expect(new Set(counts).size).toBe(1);
   });
 
-  it('rejects writes', async () => {
-    await expect(duckdb.execute()).rejects.toThrow('read-only');
-  });
-
   it('fails at startup when the Parquet files are missing', async () => {
     await expect(
       DuckdbSourceAdapter.create(join(tmpdir(), 'waymark-missing-source'))
@@ -187,12 +181,5 @@ describe('table discovery', () => {
 
   it('finds the raw folder beside tables/', () => {
     expect(rawLocationFor('/bucket/runs/r1/tables')).toBe('/bucket/runs/r1/raw');
-  });
-});
-
-describe('sources without lineage', () => {
-  it('leave listLineageTables undefined', () => {
-    const sqlite: SourceDataAdapter = new SqliteSourceAdapter(':memory:', true);
-    expect(sqlite.listLineageTables).toBeUndefined();
   });
 });

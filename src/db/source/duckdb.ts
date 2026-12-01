@@ -286,10 +286,6 @@ export class DuckdbSourceAdapter implements SourceDataAdapter {
     });
   }
 
-  async execute(): Promise<void> {
-    throw new Error('DuckDB source is read-only');
-  }
-
   async validateConnection(): Promise<void> {
     await this.query('SELECT 1 FROM entities LIMIT 1');
   }

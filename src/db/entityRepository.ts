@@ -2,7 +2,6 @@ import type { SourceDataAdapter, SqlParam } from './source/adapter';
 import { EntitySchema, MetadataSchema, MetadataValueTypeSchema } from '../schemas/entity';
 import type {
   Entity,
-  Metadata,
   MetadataValueType,
   EntityWithMetadata,
   AvailableFilter,
@@ -257,11 +256,8 @@ async function buildEntityFieldFilters(
   return filters;
 }
 
-// getAvailableFilters/listMetadataKeys are read-only aggregates over a source
-// database this app never writes to at runtime (see upsert's doc comment) —
-// staleness is bounded by CACHE_TTL_MS, not by any write path invalidating it.
-// If a feature ever lets users edit source entities/metadata in-app, this
-// needs to become invalidate-on-write instead.
+// getAvailableFilters/listMetadataKeys are aggregates over a read-only source,
+// so nothing invalidates them: staleness is bounded by CACHE_TTL_MS.
 const CACHE_TTL_MS = 30_000;
 const CACHE_MAX_ENTRIES = 300;
 
@@ -486,29 +482,6 @@ export function createEntityRepository(adapter: SourceDataAdapter) {
       return getCaches(adapter).availableFilters.getOrCreate(cacheKey, () =>
         fetchAvailableFilters(adapter, tree, opts)
       );
-    },
-
-    async upsert(entity: Entity, metadata: Metadata[]): Promise<void> {
-      await adapter.execute(
-        `INSERT INTO entities (id, name, type)
-         VALUES (?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           name = excluded.name,
-           type = excluded.type`,
-        [entity.id, entity.name, entity.type]
-      );
-
-      for (const m of metadata) {
-        await adapter.execute(
-          `INSERT INTO entity_metadata (entity_id, key, value, value_type)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(entity_id, key) DO UPDATE SET
-             value = excluded.value,
-             value_type = excluded.value_type,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
-          [m.entity_id, m.key, m.value ?? null, m.value_type]
-        );
-      }
     },
   };
 }

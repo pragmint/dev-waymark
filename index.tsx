@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';
 import { loadConfig } from './src/config';
-import { createSourceAdapter } from './src/db/source/factory';
+import { DuckdbSourceAdapter } from './src/db/source/duckdb';
 import { initSourceAdapter } from './src/db/source/index';
 import { createAppStateRepo } from './src/db/appState/factory';
 import { initAppStateRepo } from './src/db/appState/index';
@@ -50,7 +50,7 @@ import {
 
 const config = loadConfig();
 
-const sourceAdapter = await createSourceAdapter(config.sourceDb);
+const sourceAdapter = await DuckdbSourceAdapter.create(config.sourceDb.url);
 await sourceAdapter.validateConnection();
 initSourceAdapter(sourceAdapter);
 

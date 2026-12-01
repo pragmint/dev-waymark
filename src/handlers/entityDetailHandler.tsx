@@ -24,7 +24,7 @@ export async function entityDetailHandler(c: Context) {
     );
   }
 
-  const lineageHref = getLineageRepo()?.hasTable(ENTITIES_TABLE)
+  const lineageHref = getLineageRepo().hasTable(ENTITIES_TABLE)
     ? entityLineagePath(entity.id)
     : undefined;
   return c.html(<EntityDetailPage entity={entity} lineageHref={lineageHref} />);

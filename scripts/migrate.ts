@@ -1,5 +1,5 @@
 // Run any pending app-state migrations.
-// Source database schema is never managed by Dev Waymark — see src/db/source/schema.ts.
+// The source is a read-only pipeline snapshot; Dev Waymark never manages its schema.
 import { loadConfig } from '../src/config';
 import { createAppStateRepo } from '../src/db/appState/factory';
 
