@@ -80,6 +80,22 @@ Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e
 - **No inline layout styles**: For non-trivial layout (multi-column, sticky, sized panes), add a class to `src/styles/main.scss` rather than using inline `style="display:flex;..."`. Inline layout is invisible to media queries and can't be made responsive.
 - **Mobile breakpoints**: New layout work must hold at 720px (tablet) and 480px (phone). Existing responsive blocks live at the bottom of `main.scss`.
 
+## Agent skills
+
+The repo turns on Matt Pocock's skills (`mattpocock-skills`) at a pinned release in `.claude/settings.json`. Install it once per machine when Claude Code offers it.
+
+### Issue tracker
+
+Ungroomed work goes in `backlog.md`; groomed specs and tickets go in GitHub Issues on `pragmint/dev-waymark`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the root and decisions in `docs/decisions/`. See `docs/agents/domain.md`.
+
 ## Reference Files
 
 - [Zod Schema Conventions](.claude/info/zod-schema-conventions.md) — Type export rules, the passthrough/transform exception, and examples.
