@@ -67,7 +67,7 @@ Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e
 - Prettier: single quotes, trailing commas (es5), 100 char width
 - ESLint: `no-explicit-any` is an error; unused vars must be prefixed with `_`
 - Zod 4 for all runtime schema validation
-- No `interface` declarations in `src/schemas/` — use `export type Foo = z.infer<typeof FooSchema>`. See [Zod Schema Conventions](.claude/info/zod-schema-conventions.md) for the passthrough/transform exception.
+- No `interface` declarations in `src/schemas/` — use `export type Foo = z.infer<typeof FooSchema>`. See [Zod Schema Conventions](docs/agents/zod-schema-conventions.md) for the passthrough/transform exception.
 - All `import` statements must appear at the top of `.ts`/`.tsx` files before any executable code.
 
 ## Shared utilities
@@ -98,4 +98,4 @@ Single-context: `GLOSSARY.md` at the root and decisions in `docs/decisions/`. Se
 
 ## Reference Files
 
-- [Zod Schema Conventions](.claude/info/zod-schema-conventions.md) — Type export rules, the passthrough/transform exception, and examples.
+- [Zod Schema Conventions](docs/agents/zod-schema-conventions.md) — Type export rules, the passthrough/transform exception, and examples.
