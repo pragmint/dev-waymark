@@ -1,4 +1,17 @@
 {
+  "extraKnownMarketplaces": {
+    "mattpocock": {
+      "source": {
+        "source": "github",
+        "repo": "mattpocock/skills",
+        "ref": "d1478fcb140db0b93c0c8df17bcfd311844749d0"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "mattpocock-skills@mattpocock": true,
+    "mattpocock-skills@claude-plugins-official": false
+  },
   "permissions": {
     "allow": [
       "Bash(bun test:*)",
