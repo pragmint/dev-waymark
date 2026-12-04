@@ -62,6 +62,10 @@ Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e
 - **Post-edit**: `bun check` runs after every Edit/Write. Edits are blocked on lint, format, or type errors. Run `bun fix` to auto-resolve.
 - **Pre-commit**: `bun check:commit` and `bun check:pipeline` run before every commit (install with `bun install-hooks`). If blocked, diagnose by running the failing script directly — never use git commands to work around this.
 
+## Decisions
+
+Each recurring task has one way to do it, recorded in `docs/decisions/NNNN-*.md`. Before writing code, read the accepted decisions whose `scope` covers the files you're changing, and follow them. Write new decisions with the template in `.claude/skills/design-decision-audit/decision-template.md`; see [docs/decisions/README.md](docs/decisions/README.md).
+
 ## Code style
 
 - Prettier: single quotes, trailing commas (es5), 100 char width
