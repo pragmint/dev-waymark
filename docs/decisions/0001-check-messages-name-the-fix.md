@@ -45,7 +45,7 @@ The checks are there to steer an agent to the design this repo wants. A message 
 
 ## Exceptions
 
-Built-in rules whose message can't be customised, such as `@typescript-eslint/no-explicit-any`. The decision that turns one on records its fix instead.
+Built-in rules whose message can't be customised, such as `@typescript-eslint/no-unused-vars`. The decision that turns one on records its fix instead.
 
 ## Enforcement
 

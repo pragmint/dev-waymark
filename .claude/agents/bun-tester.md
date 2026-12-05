@@ -112,7 +112,7 @@ This project uses:
 - **Bun** as the runtime and test runner
 - **Zod 4** for schema validation — schemas are great candidates for pure function testing
 - **Hono + JSX** for server-side rendering
-- TypeScript with strict settings (`no-explicit-any` is an error, unused vars prefixed with `_`)
+- TypeScript with strict settings (`any`, `as any`, `as unknown as` and inline escape comments are errors, per decision 0002; unused vars prefixed with `_`)
 - Prettier: single quotes, trailing commas (es5), no semicolons omission, 100 char width
 - The data flow is: `Parquet snapshot → DuckDB source adapter → Repository → Queries → Handlers → Pages`
   - **`src/domain/`** is pure business logic — prioritize testing it
