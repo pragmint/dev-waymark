@@ -15,6 +15,9 @@ enforcement:
   - mechanism: eslint-rule
     path: eslint-rules/no-inline-escape-comments.js
     gates: [check, check:commit]
+  - mechanism: claude-hook
+    path: scripts/claude_hooks/protect-checks.ts
+    gates: [PreToolUse]
 ---
 
 # 0002. No inline escapes; exceptions live in config and the decision, old violations in the baseline
@@ -87,6 +90,10 @@ A check's baseline holds the violations that predate it. Two mechanisms, both ru
 - **Other checks** keep a known-violations list in the check, matched by file and line text, and compare against it with `compareToBaseline` (`scripts/baseline.ts`). Today that's `knownViolations` in `scripts/check-no-manual-interfaces-in-schemas.ts`, empty. The check fails on a violation not on the list and on an entry that no longer violates. Its test runs it against the repo.
 
 Write new checks as ESLint rules where you can, so they use ESLint's file and need no list of their own.
+
+### Changing a check needs the user's OK
+
+A Claude Code `PreToolUse` hook, `scripts/claude_hooks/protect-checks.ts`, answers "ask" when an agent edits a check, its config or a baseline: `eslint.config.js`, `eslint-rules/`, `scripts/check-*.ts`, `scripts/baseline.ts`, `scripts/claude_hooks/`, every `tsconfig*.json`, `.claude/settings.json` and `eslint-suppressions.json`. It covers Edit, Write and MultiEdit, Bash commands that write those files (redirects, `tee`, `sed -i`, `perl -i`, `mv`, `cp`, `rm`, `git checkout`/`restore`), and `eslint --suppress-all` / `--suppress-rule`. The user sees the message and decides. It's a guard against quietly loosening a check, not a sandbox: a script that writes the file some other way gets through.
 
 ## Migration
 

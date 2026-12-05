@@ -8,7 +8,7 @@ scope:
 supersedes: [] # ids this replaces
 superseded_by: null
 enforcement: # deterministic gates only. Empty means unenforced.
-  - mechanism: none # formatter | tsc | eslint-config | eslint-rule | fitness-script | test
+  - mechanism: none # formatter | tsc | eslint-config | eslint-rule | fitness-script | test | claude-hook
     path: null # e.g. eslint-rules/no-raw-date-parse.js
     gates: [] # e.g. [check, check:commit, ci]
 ---

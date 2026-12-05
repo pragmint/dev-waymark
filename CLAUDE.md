@@ -73,7 +73,7 @@ A check exists to steer you to the design a decision in `docs/decisions/` asks f
 1. Read its message. It names the right fix and the decision behind it; read that decision.
 2. Fix the design the message points to.
 3. Never silence or dodge the check: no `eslint-disable` comments, `@ts-ignore` or `@ts-expect-error`, no `as any` or `as unknown as` casts, no edits to `eslint.config.js`, `tsconfig*.json` or the check itself, no new exception and no new baseline entry.
-4. If the rule looks wrong for this case, stop and ask the user. Explain the case and what the rule would have you do. Changing a check or adding an exception is their call.
+4. If the rule looks wrong for this case, stop and ask the user. Explain the case and what the rule would have you do. Changing a check or adding an exception is their call: an edit to a check, its config or a baseline prompts them first (decision 0002).
 
 ## Decisions
 
