@@ -20,6 +20,14 @@ describe('findManualInterfaces', () => {
     ]);
   });
 
+  it('reports an interface that is not exported', () => {
+    const files = [{ path: 'src/schemas/foo.ts', text: 'interface Foo {\n  id: string;\n}\n' }];
+
+    expect(findManualInterfaces(files)).toEqual([
+      { file: 'src/schemas/foo.ts', line: 1, text: 'interface Foo {' },
+    ]);
+  });
+
   it('passes a type derived with z.infer', () => {
     const files = [
       {

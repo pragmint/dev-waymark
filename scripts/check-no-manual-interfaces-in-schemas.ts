@@ -28,7 +28,7 @@ export function findManualInterfaces(files: SchemaFile[]): Violation[] {
     text
       .split('\n')
       .flatMap((line, i) =>
-        /^\s*export\s+interface\s+/.test(line)
+        /^\s*(export\s+)?interface\s+/.test(line)
           ? [{ file: path, line: i + 1, text: line.trim() }]
           : []
       )
