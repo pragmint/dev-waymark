@@ -7,7 +7,7 @@
 - **`bun fix`** — Auto-fix formatting and lint issues
 - **`bun b`** — Build frontend assets (JS + CSS to `public/`)
 - **`bun b:prod`** — Production build (bundles server + assets to `dist/`)
-- **`bun test`** — Run unit tests (Bun test runner, searches `./src`)
+- **`bun test`** — Run unit tests (Bun test runner: `src/`, `eslint-rules/` and `scripts/`; not the Playwright specs in `test/`)
 - **`bun test:e2e`** — Run Playwright E2E tests (starts its own servers; no `bun dev` needed)
 - **`bun check:pipeline`** — Pipeline tests (`uv run pytest`, container `bun test`) for staged `pipeline/` changes
 
