@@ -1,1 +1,3 @@
 fixtures/
+# Written by ESLint's --suppress-* flags (decision 0002)
+eslint-suppressions.json
