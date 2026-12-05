@@ -1,6 +1,6 @@
 # Fix Audit Finding
 
-You are helping the developer resolve a specific code audit finding. Follow this workflow precisely.
+You are helping the developer resolve one item from a code audit. Follow this workflow precisely.
 
 ## Input
 
@@ -10,34 +10,48 @@ $ARGUMENTS
 
 ---
 
-## Step 1: Select a Finding
+## Step 1: Select an Item
 
-**Find all audit files** in the project root — files matching `audit-*.md`.
+**Find all audit files** in the project root: `AUDIT.md` (saved from `/design-decision-audit`) and files matching `audit-*.md` (written by `/audit`).
 
-Read each one and collect every finding that is still present.
+Read each one and collect every open item. An item is any of these:
+
+- a finding: a `### [SEVERITY] <title>` block under **Findings**;
+- a proposed ADR: a fenced block under **Proposed ADRs**;
+- a scattered decision: a row of the **Scattered decisions to migrate** table.
 
 Present a numbered list to the user in this format:
 
-> **Open audit findings:**
+> **Open audit items:**
 >
-> | #   | Severity | Title       | File              | Audit                     |
-> | --- | -------- | ----------- | ----------------- | ------------------------- |
-> | 1   | HIGH     | Short title | `path/to/file.ts` | `audit-foo-2026-03-09.md` |
-> | 2   | MEDIUM   | ...         | ...               | ...                       |
+> | #   | Kind     | Severity | Title       | File              | Audit      |
+> | --- | -------- | -------- | ----------- | ----------------- | ---------- |
+> | 1   | Finding  | HIGH     | Short title | `path/to/file.ts` | `AUDIT.md` |
+> | 2   | Proposed | —        | ...         | ...               | ...        |
 >
-> Which finding should I fix? Reply with a number.
+> Which item should I resolve? Reply with a number.
 
-If `$ARGUMENTS` contains a clear reference to a finding (a number, a title, a file name), pre-select it and confirm with the user instead of listing all options.
+If `$ARGUMENTS` contains a clear reference to an item (a number, a title, a file name), pre-select it and confirm with the user instead of listing all options.
 
-**Fix only one finding.** Wait for the user to confirm or select before continuing.
+**Resolve only one item.** Wait for the user to confirm or select before continuing.
 
 ---
 
-## Step 2: Understand the Finding
+## Step 2: Understand the Item
 
-Read the selected finding carefully.
+Read the selected item carefully.
 
-Locate every file involved. Read each one before planning any changes.
+Locate every file involved. Read each one before planning any changes. For a scattered decision, also read the prose its Source column names.
+
+### Decide one way
+
+If resolving the item means choosing how the repo does something, put the choice to the user before planning the fix. That covers every more-than-one-way finding, unwritten convention, proposed ADR and scattered decision. List each way with its sites and the facts from the audit, recommend one, and wait for the answer.
+
+**Always settle on exactly one way.** "Both are fine" is not an answer. If two ways really serve different contexts, the decision names which way each context uses and where the boundary lies.
+
+Each choice becomes a decision record in `docs/decisions/` with `status: accepted`, written from the template the audit uses (`.claude/skills/design-decision-audit/decision-template.md`) and numbered one past the highest existing file. A proposed ADR is tidied up into that form. For a scattered decision, the prose it came from (in `CLAUDE.md` or elsewhere) shrinks to a one-line link to the new record.
+
+Drift that brings code back in line with an existing decision needs no new record.
 
 ---
 
@@ -79,7 +93,7 @@ After compacting, confirm to the user: "Context compacted — starting the fix n
 
 ## Step 5: Implement the Fix
 
-Make the minimum changes necessary to resolve the finding:
+Make the minimum changes necessary to resolve the item:
 
 - **Don't over-engineer.** If the fix is "extract to a shared utility", create the utility and update call sites — don't redesign surrounding code.
 - **Preserve behavior.** If moving or consolidating logic, verify the output is identical.
@@ -146,17 +160,17 @@ Add a concise rule to the relevant section of `CLAUDE.md` — one or two sentenc
 
 ---
 
-## Step 7: Remove the Finding from the Audit File
+## Step 7: Remove the Item from the Audit File and Commit
 
-Now that the fix is complete, delete the resolved finding from the audit file it came from.
+Now that the fix is complete, delete the resolved item from the audit file it came from:
 
-Remove the entire finding block — from its `### [SEVERITY] <title>` heading down to (and including) the `---` separator that follows it.
+- **A finding**: remove the whole block, from its `### [SEVERITY] <title>` heading down to and including the `---` separator after it. Decrement its count in the **Summary** table.
+- **A proposed ADR**: remove its fenced block.
+- **A scattered decision**: remove its table row.
 
-Also update the **Summary** table in that audit file to decrement the count for the resolved finding's severity. If all findings are now resolved, add a note at the top of the Summary:
+When the file has no findings, proposed ADRs or scattered decisions left, delete the audit file itself. Its history stays in git, and the decisions it led to live in `docs/decisions/`.
 
-> ✓ All findings resolved.
-
-Do not remove the audit file itself — it serves as a historical record.
+Then commit. One item per commit: the fix, its guardrails, any decision record and the audit file change go in together.
 
 ---
 
@@ -166,5 +180,6 @@ Report back with:
 
 - What files were changed and why
 - Which guardrails were added and what each one catches or enforces
-- Confirmation that the finding was removed from the audit file
+- The decision record written, if any
+- Confirmation that the item was removed from the audit file (or that the file was deleted), and the commit
 - Any follow-on findings that became visible during the fix (note them, don't fix them)

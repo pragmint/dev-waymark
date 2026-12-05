@@ -62,12 +62,16 @@ Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e
 - **Post-edit**: `bun check` runs after every Edit/Write. Edits are blocked on lint, format, or type errors. Run `bun fix` to auto-resolve.
 - **Pre-commit**: `bun check:commit` and `bun check:pipeline` run before every commit (install with `bun install-hooks`). If blocked, diagnose by running the failing script directly — never use git commands to work around this.
 
+## Decisions
+
+Each recurring task has one way to do it, recorded in `docs/decisions/NNNN-*.md`. Before writing code, read the accepted decisions whose `scope` covers the files you're changing, and follow them. Write new decisions with the template in `.claude/skills/design-decision-audit/decision-template.md`; see [docs/decisions/README.md](docs/decisions/README.md).
+
 ## Code style
 
 - Prettier: single quotes, trailing commas (es5), 100 char width
 - ESLint: `no-explicit-any` is an error; unused vars must be prefixed with `_`
 - Zod 4 for all runtime schema validation
-- No `interface` declarations in `src/schemas/` — use `export type Foo = z.infer<typeof FooSchema>`. See [Zod Schema Conventions](.claude/info/zod-schema-conventions.md) for the passthrough/transform exception.
+- No `interface` declarations in `src/schemas/` — use `export type Foo = z.infer<typeof FooSchema>`. See [Zod Schema Conventions](docs/agents/zod-schema-conventions.md) for the passthrough/transform exception.
 - All `import` statements must appear at the top of `.ts`/`.tsx` files before any executable code.
 
 ## Shared utilities
@@ -80,6 +84,22 @@ Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e
 - **No inline layout styles**: For non-trivial layout (multi-column, sticky, sized panes), add a class to `src/styles/main.scss` rather than using inline `style="display:flex;..."`. Inline layout is invisible to media queries and can't be made responsive.
 - **Mobile breakpoints**: New layout work must hold at 720px (tablet) and 480px (phone). Existing responsive blocks live at the bottom of `main.scss`.
 
+## Agent skills
+
+The repo turns on Matt Pocock's skills (`mattpocock-skills`) at a pinned release in `.claude/settings.json`. Install it once per machine when Claude Code offers it.
+
+### Issue tracker
+
+Ungroomed work goes in `backlog.md`; groomed specs and tickets go in GitHub Issues on `pragmint/dev-waymark`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the root and decisions in `docs/decisions/`. See `docs/agents/domain.md`.
+
 ## Reference Files
 
-- [Zod Schema Conventions](.claude/info/zod-schema-conventions.md) — Type export rules, the passthrough/transform exception, and examples.
+- [Zod Schema Conventions](docs/agents/zod-schema-conventions.md) — Type export rules, the passthrough/transform exception, and examples.

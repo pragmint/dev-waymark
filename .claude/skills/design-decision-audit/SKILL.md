@@ -64,7 +64,7 @@ $ARGUMENTS
 A **decision** is any rule about how code in this repo should be written. Collect them from every source:
 
 - **Canonical**: `docs/decisions/NNNN-*.md` (ADRs). Read each one's `status`, `scope`, `enforcement` and **Exceptions** section.
-- **Scattered**: `CLAUDE.md` and the files it links (`.claude/info/*.md`), repo-level notes (`memory/*.md`), contracts and READMEs that state rules ("must", "never", "always", "every X follows Y"), and `.claude/agents/*.md` or `.claude/commands/*.md` that tell an agent to check a convention. These are **binding**. Treat them as accepted decisions.
+- **Scattered**: `CLAUDE.md` and the files it links (`docs/agents/*.md`), repo-level notes (`memory/*.md`), contracts and READMEs that state rules ("must", "never", "always", "every X follows Y"), and `.claude/agents/*.md` or `.claude/commands/*.md` that tell an agent to check a convention. These are **binding**. Treat them as accepted decisions.
 - **Enforcement with no doc**: custom lint rules, `no-restricted-*` entries, fitness scripts and architecture tests that no doc explains. Each one is a decision someone made. Treat it as binding as well.
 
 `rejected` and `superseded` ADRs aren't binding, but don't report something an ADR has explicitly rejected as a new unwritten convention.
