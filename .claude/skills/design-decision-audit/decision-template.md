@@ -48,4 +48,6 @@ and the test that proves the rule fails on the wrong approach.>
 
 ## Migration
 
-<Existing violations are fixed before enforcement is turned on. List the sites to migrate.>
+<The sites that violated the decision when enforcement was turned on, and how each was fixed. If
+there were too many for one commit, name the baseline that holds them and the ratchet step reached
+(decision 0002).>
