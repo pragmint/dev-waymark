@@ -8,7 +8,7 @@ export default {
     schema: [],
     messages: {
       noInlineEnoentCheck:
-        'Inline ENOENT check detected. Use isEnoentError(error) from src/loaders/isEnoentError.ts instead.',
+        'Inline ENOENT check. Call isEnoentError(error) from src/loaders/isEnoentError.ts instead. See docs/decisions/0004-check-enoent-with-isenoenterror.md',
     },
   },
   create(context) {
