@@ -92,7 +92,7 @@ A check exists to steer an agent to the design the decision asks for, not to be 
 
 If fixing every existing violation fits one reviewable commit (roughly 10 sites or fewer, or one module), fix them all in the commit that turns the check on.
 
-Otherwise, record the existing violations in a **baseline** and turn the check on, so new code can't add to it. Then burn the baseline down by the **ratchet** in decision 0002, one commit at a time. Raise the last, hardest violations with the user as design questions. Never write them up as exceptions.
+Otherwise, record the existing violations in a **baseline** and turn the check on, so new code can't add to it. For an ESLint rule, that's `bunx eslint . --suppress-rule <rule>`; for another check, its known-violations list. Decision 0002's Enforcement section describes both. Then burn the baseline down by the **ratchet** in decision 0002, one commit at a time. Raise the last, hardest violations with the user as design questions. Never write them up as exceptions.
 
 ---
 

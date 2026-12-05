@@ -79,6 +79,15 @@ All run by `bun check` and `bun check:commit`, and tested in `eslint-rules/noInl
 
   Each message names the typed alternatives: narrow the type, add a type guard, parse with Zod, or declare the global's type. They replace `@typescript-eslint/no-explicit-any`, whose message can't be customised, so that rule is off.
 
+### Baselines
+
+A check's baseline holds the violations that predate it. Two mechanisms, both run by `bun check`:
+
+- **ESLint checks** use ESLint's bulk suppressions file, `eslint-suppressions.json` at the repo root, which `eslint .` reads by default. Create it when turning a rule on with `bunx eslint . --suppress-rule <rule>`, and shrink it with `--prune-suppressions` after fixing violations. A file with more violations of a rule than its count fails, and so does an entry that no longer matches anything (exit code 2). `bun check` must never pass `--pass-on-unpruned-suppressions`. Prettier ignores the file, since ESLint writes it. `scripts/eslintBaseline.test.ts` holds `bun check` to this behaviour. No file exists today: there's nothing to suppress.
+- **Other checks** keep a known-violations list in the check, matched by file and line text, and compare against it with `compareToBaseline` (`scripts/baseline.ts`). Today that's `knownViolations` in `scripts/check-no-manual-interfaces-in-schemas.ts`, empty. The check fails on a violation not on the list and on an entry that no longer violates. Its test runs it against the repo.
+
+Write new checks as ESLint rules where you can, so they use ESLint's file and need no list of their own.
+
 ## Migration
 
 The five `as unknown as` casts in `test/dashboards.spec.ts`, which reached `window` globals inside page code, now read `window` typed by `test/pageGlobals.ts`. No other escapes existed.
