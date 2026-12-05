@@ -66,6 +66,15 @@ Checks don't run after each edit. They run at two gates:
 
 Run `bun check` and `bun test` yourself as you go rather than waiting for the Stop gate. `bun fix` resolves formatting and auto-fixable lint only.
 
+## When a check fails
+
+A check exists to steer you to the design a decision in `docs/decisions/` asks for. When one fails:
+
+1. Read its message. It names the right fix and the decision behind it; read that decision.
+2. Fix the design the message points to.
+3. Never silence or dodge the check: no `eslint-disable` comments, `@ts-ignore` or `@ts-expect-error`, no `as any` or `as unknown as` casts, no edits to `eslint.config.js`, `tsconfig*.json` or the check itself, no new exception and no new baseline entry.
+4. If the rule looks wrong for this case, stop and ask the user. Explain the case and what the rule would have you do. Changing a check or adding an exception is their call.
+
 ## Decisions
 
 Each recurring task has one way to do it, recorded in `docs/decisions/NNNN-*.md`. Before writing code, read the accepted decisions whose `scope` covers the files you're changing, and follow them. Write new decisions with the template in `.claude/skills/design-decision-audit/decision-template.md`; see [docs/decisions/README.md](docs/decisions/README.md).
