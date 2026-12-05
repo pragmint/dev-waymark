@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { findManualInterfaces } from './check-no-manual-interfaces-in-schemas';
+import { compareToBaseline } from './baseline';
+import {
+  findManualInterfaces,
+  knownViolations,
+  readSchemaFiles,
+} from './check-no-manual-interfaces-in-schemas';
 
 describe('findManualInterfaces', () => {
   it('reports an exported interface with its file and line', () => {
@@ -24,5 +29,13 @@ describe('findManualInterfaces', () => {
     ];
 
     expect(findManualInterfaces(files)).toEqual([]);
+  });
+});
+
+describe('the schema interface baseline', () => {
+  it('lists every manual interface in src/schemas/, and nothing that is fixed', () => {
+    const found = findManualInterfaces(readSchemaFiles());
+
+    expect(compareToBaseline(found, knownViolations)).toEqual({ unlisted: [], fixed: [] });
   });
 });
