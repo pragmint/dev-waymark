@@ -90,7 +90,7 @@ After completing your updates, briefly report:
 
 ## Project Memory
 
-The project maintains a shared memory index at `memory/MEMORY.md`. Read it at the start of each session for relevant architectural context before auditing or editing documentation.
+This agent keeps its memory in `.claude/agent-memory/claude-md-curator/`, indexed by its `MEMORY.md`. Read it at the start of each session for relevant architectural context before auditing or editing documentation.
 
 **Contribute only when you've uncovered a design decision that is non-obvious from the code and that a future contributor would plausibly get wrong without the note.** The bar is high: routine observations (this section belongs in a reference file, that path was renamed) do not qualify.
 
@@ -99,4 +99,4 @@ Examples that warrant a memory entry:
 - A deliberate documentation structure decision confirmed by the developer that should not be relitigated (e.g., "X is intentionally kept inline despite its length because Y")
 - A constraint on what CLAUDE.md must or must not contain that stems from a non-obvious project requirement
 
-When the bar is met: add a detail file to `memory/` using the same frontmatter format as existing entries (`name`, `description`, `type`), then add a one-line pointer to `memory/MEMORY.md`.
+When the bar is met: add a detail file to `.claude/agent-memory/claude-md-curator/` using the same frontmatter format as existing entries (`name`, `description`, `type`), then add a one-line pointer to its `MEMORY.md`.

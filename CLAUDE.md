@@ -25,7 +25,7 @@ Parquet snapshot → DuckDB source adapter → Repository (entityRepository) →
 
 ### Layer responsibilities
 
-- **`index.tsx`** — Entry point. Route definitions, middleware, error handler. Imperative shell — all I/O wiring here.
+- **`index.tsx`** — Entry point. Route definitions and static file serving. Imperative shell — all I/O wiring here.
 - **`src/db/`** — The read-only DuckDB source adapter (`source/`), the entity and lineage repositories, and the app-state store (`appState/`, SQLite or Postgres, with migrations). All database access goes through here.
 - **`src/handlers/`** — Thin route handlers: query the repository, call domain functions, render a Page component. No business logic.
 - **`src/domain/`** — Pure business logic: entity queries and date parsing.
