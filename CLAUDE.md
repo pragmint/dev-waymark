@@ -82,7 +82,7 @@ Each recurring task has one way to do it, recorded in `docs/decisions/NNNN-*.md`
 ## Code style
 
 - Prettier: single quotes, trailing commas (es5), 100 char width
-- ESLint: `no-explicit-any` is an error; unused vars must be prefixed with `_`
+- ESLint: `any`, `as any`, `as unknown as` and inline escape comments are errors (decision 0002); unused vars must be prefixed with `_`
 - Zod 4 for all runtime schema validation
 - No `interface` declarations in `src/schemas/` — use `export type Foo = z.infer<typeof FooSchema>`. See [Zod Schema Conventions](docs/agents/zod-schema-conventions.md) for the passthrough/transform exception.
 - All `import` statements must appear at the top of `.ts`/`.tsx` files before any executable code.
