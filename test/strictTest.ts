@@ -228,7 +228,7 @@ async function prepareSource(
 //   - boots a per-worker webServer (fixes cross-worker DB contamination)
 //   - fails the test on any uncaught page-level error (default fixture
 //     silently swallows these)
-export const test = base.extend<Record<string, never>, WorkerFixtures>({
+export const test = base.extend<object, WorkerFixtures>({
   sourceFixture: [null, { scope: 'worker', option: true }],
   workerBaseURL: [
     async ({ sourceFixture }, use, workerInfo) => {
