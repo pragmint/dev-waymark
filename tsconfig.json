@@ -16,6 +16,13 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["src/**/*", "index.tsx"],
+  "include": [
+    "src/**/*",
+    "index.tsx",
+    "scripts/**/*",
+    "eslint-rules/**/*",
+    "test/**/*",
+    "playwright.config.ts"
+  ],
   "exclude": ["node_modules"]
 }

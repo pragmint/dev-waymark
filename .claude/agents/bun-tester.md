@@ -1,6 +1,6 @@
 ---
 name: bun-tester
-description: "Use this agent when the user wants to write unit tests for a module or function, when test coverage needs to be improved, or when the user asks about testability of their code. This agent specializes in Bun's test runner and follows a purity-first testing philosophy.\\n\\nExamples:\\n\\n- User: \"Can you add tests for the prepareTeamDetailData function?\"\\n  Assistant: \"Let me launch the bun-tester agent to analyze the function's purity and write appropriate tests.\"\\n  (Use the Task tool to launch the bun-tester agent to investigate the module and write tests.)\\n\\n- User: \"I just wrote a new query function in src/core/domain/capabilityQueries.ts\"\\n  Assistant: \"I'll use the bun-tester agent to evaluate the new function and add unit tests for it.\"\\n  (Since new code was written, use the Task tool to launch the bun-tester agent to analyze purity and create tests.)\\n\\n- User: \"We need better test coverage for the parsers directory\"\\n  Assistant: \"Let me use the bun-tester agent to assess each parser module's testability and incrementally add coverage.\"\\n  (Use the Task tool to launch the bun-tester agent to analyze the parsers and write tests.)\\n\\n- User: \"Is this handler testable as-is or should I refactor first?\"\\n  Assistant: \"I'll launch the bun-tester agent to analyze the handler's dependencies and advise on testability.\"\\n  (Use the Task tool to launch the bun-tester agent to perform purity analysis and provide recommendations.)"
+description: "Use this agent when the user wants to write unit tests for a module or function, when test coverage needs to be improved, or when the user asks about testability of their code. This agent specializes in Bun's test runner and follows a purity-first testing philosophy.\\n\\nExamples:\\n\\n- User: \"Can you add tests for the groupEntities function?\"\\n  Assistant: \"Let me launch the bun-tester agent to analyze the function's purity and write appropriate tests.\"\\n  (Use the Task tool to launch the bun-tester agent to investigate the module and write tests.)\\n\\n- User: \"I just wrote a new query function in src/domain/entityQueries.ts\"\\n  Assistant: \"I'll use the bun-tester agent to evaluate the new function and add unit tests for it.\"\\n  (Since new code was written, use the Task tool to launch the bun-tester agent to analyze purity and create tests.)\\n\\n- User: \"We need better test coverage for src/domain\"\\n  Assistant: \"Let me use the bun-tester agent to assess each domain module's testability and incrementally add coverage.\"\\n  (Use the Task tool to launch the bun-tester agent to analyze the domain modules and write tests.)\\n\\n- User: \"Is this handler testable as-is or should I refactor first?\"\\n  Assistant: \"I'll launch the bun-tester agent to analyze the handler's dependencies and advise on testability.\"\\n  (Use the Task tool to launch the bun-tester agent to perform purity analysis and provide recommendations.)"
 model: inherit
 color: green
 memory: project
@@ -112,13 +112,13 @@ This project uses:
 - **Bun** as the runtime and test runner
 - **Zod 4** for schema validation — schemas are great candidates for pure function testing
 - **Hono + JSX** for server-side rendering
-- TypeScript with strict settings (`no-explicit-any` is an error, unused vars prefixed with `_`)
+- TypeScript with strict settings (`any`, `as any`, `as unknown as` and inline escape comments are errors, per decision 0002; unused vars prefixed with `_`)
 - Prettier: single quotes, trailing commas (es5), no semicolons omission, 100 char width
-- The data flow is: `Filesystem → Loaders → Parsers → Aggregations/Queries → Handlers → Pages`
-  - **Parsers, Aggregations, Queries, and domain logic** are typically pure — prioritize testing these
-  - **Loaders and Handlers** are typically impure (filesystem I/O, HTTP context) — evaluate for refactoring
+- The data flow is: `Parquet snapshot → DuckDB source adapter → Repository → Queries → Handlers → Pages`
+  - **`src/domain/`** is pure business logic — prioritize testing it
+  - **`src/db/` and `src/handlers/`** are impure (database access, HTTP context) — evaluate for refactoring; build test sources with `createTestSource()`
 
-After editing or writing files, `bun check` runs automatically. Ensure your test files pass linting, formatting, and type-checking.
+Checks don't run after each edit: run `bun check` and `bun test` yourself before you finish. The Stop gate runs both, plus an 85% line-coverage check, and blocks until they pass.
 
 ## Quality Standards
 
@@ -138,7 +138,7 @@ After editing or writing files, `bun check` runs automatically. Ensure your test
 
 ## Project Memory
 
-The project maintains a shared memory index at `memory/MEMORY.md`. Read it at the start of each session for relevant architectural context before analyzing testability or writing tests.
+This agent keeps its memory in `.claude/agent-memory/bun-tester/`, indexed by its `MEMORY.md`. Read it at the start of each session for relevant architectural context before analyzing testability or writing tests.
 
 **Contribute only when you've uncovered a design decision that is non-obvious from the code and that a future contributor would plausibly get wrong without the note.** The bar is high: routine observations (this module is pure, that one uses Bun's test runner) do not qualify.
 
@@ -147,4 +147,4 @@ Examples that warrant a memory entry:
 - An architectural constraint discovered through testing that has non-obvious consequences (e.g., "the repository intentionally does X, don't suggest changing it")
 - A design decision confirmed by the developer that future contributors should not relitigate
 
-When the bar is met: add a detail file to `memory/` using the same frontmatter format as existing entries (`name`, `description`, `type`), then add a one-line pointer to `memory/MEMORY.md`.
+When the bar is met: add a detail file to `.claude/agent-memory/bun-tester/` using the same frontmatter format as existing entries (`name`, `description`, `type`), then add a one-line pointer to its `MEMORY.md`.

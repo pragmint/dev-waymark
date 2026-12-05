@@ -6,28 +6,52 @@
  */
 import { readFileSync } from 'node:fs';
 import { globSync } from 'glob';
+import { compareToBaseline, type BaselineEntry, type Violation } from './baseline';
 
-const schemaFiles = globSync('src/schemas/*.ts');
+export const messages = {
+  manualInterface:
+    'Manual interface in src/schemas/. Define a Zod schema and derive the type from it: ' +
+    '`export type Foo = z.infer<typeof FooSchema>`. See docs/decisions/0006-derive-schema-types-with-z-infer.md',
+  fixedBaselineEntry:
+    'Baseline entry no longer violates. Delete it from knownViolations in ' +
+    'scripts/check-no-manual-interfaces-in-schemas.ts: the baseline only shrinks. ' +
+    'See docs/decisions/0002-no-inline-escapes.md',
+};
 
-const violations: { file: string; line: number; text: string }[] = [];
+// Manual interfaces that predate this check. Only ever remove entries (decision 0002).
+export const knownViolations: BaselineEntry[] = [];
 
-for (const file of schemaFiles) {
-  const lines = readFileSync(file, 'utf-8').split('\n');
-  lines.forEach((text, i) => {
-    if (/^\s*export\s+interface\s+/.test(text)) {
-      violations.push({ file, line: i + 1, text: text.trim() });
-    }
-  });
-}
+export type SchemaFile = { path: string; text: string };
 
-if (violations.length > 0) {
-  console.error(
-    'Manual interface declarations found in src/schemas/ — use z.infer<typeof Schema> instead:\n'
+export function findManualInterfaces(files: SchemaFile[]): Violation[] {
+  return files.flatMap(({ path, text }) =>
+    text
+      .split('\n')
+      .flatMap((line, i) =>
+        /^\s*(export\s+)?interface\s+/.test(line)
+          ? [{ file: path, line: i + 1, text: line.trim() }]
+          : []
+      )
   );
-  for (const v of violations) {
-    console.error(`  ${v.file}:${v.line}  ${v.text}`);
-  }
-  process.exit(1);
 }
 
-console.log(`Checked ${schemaFiles.length} schema files — no manual interfaces found.`);
+export function readSchemaFiles(): SchemaFile[] {
+  return globSync('src/schemas/*.ts').map(path => ({ path, text: readFileSync(path, 'utf-8') }));
+}
+
+if (import.meta.main) {
+  const files = readSchemaFiles();
+  const { unlisted, fixed } = compareToBaseline(findManualInterfaces(files), knownViolations);
+
+  if (unlisted.length > 0) {
+    console.error(`${messages.manualInterface}\n`);
+    for (const v of unlisted) console.error(`  ${v.file}:${v.line}  ${v.text}`);
+  }
+  if (fixed.length > 0) {
+    console.error(`${messages.fixedBaselineEntry}\n`);
+    for (const entry of fixed) console.error(`  ${entry.file}  ${entry.text}`);
+  }
+  if (unlisted.length > 0 || fixed.length > 0) process.exit(1);
+
+  console.log(`Checked ${files.length} schema files — no new manual interfaces.`);
+}
