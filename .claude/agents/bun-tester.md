@@ -118,7 +118,7 @@ This project uses:
   - **Parsers, Aggregations, Queries, and domain logic** are typically pure — prioritize testing these
   - **Loaders and Handlers** are typically impure (filesystem I/O, HTTP context) — evaluate for refactoring
 
-After editing or writing files, `bun check` runs automatically. Ensure your test files pass linting, formatting, and type-checking.
+Checks don't run after each edit: run `bun check` and `bun test` yourself before you finish. The Stop gate runs both, plus an 85% line-coverage check, and blocks until they pass.
 
 ## Quality Standards
 

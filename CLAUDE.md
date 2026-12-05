@@ -57,10 +57,14 @@ Two stores, kept apart:
 
 Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e2e reads the committed `fixtures/e2e/bucket/`.
 
-## Hooks
+## Gates
 
-- **Post-edit**: `bun check` runs after every Edit/Write. Edits are blocked on lint, format, or type errors. Run `bun fix` to auto-resolve.
-- **Pre-commit**: `bun check:commit` and `bun check:pipeline` run before every commit (install with `bun install-hooks`). If blocked, diagnose by running the failing script directly — never use git commands to work around this.
+Checks don't run after each edit. They run at two gates:
+
+- **Stop**: when you finish a turn with changed `.ts`/`.tsx` files, the Stop hook runs `bun check`, `bun test` (plus `bun test:e2e` if `src/frontend/` changed), an 85% line-coverage check, and two agent reviews (`bun-tester` for tests of changed logic, `code-standardizer` for conventions). Any failure blocks the stop until it's fixed. A `.no-hooks` file at the repo root skips them, for planning sessions only.
+- **Pre-commit**: `bun check:commit` and `bun check:pipeline` run before every commit, once installed with `bun install-hooks`. If blocked, diagnose by running the failing script directly. Never use git commands to work around it.
+
+Run `bun check` and `bun test` yourself as you go rather than waiting for the Stop gate. `bun fix` resolves formatting and auto-fixable lint only.
 
 ## Decisions
 
