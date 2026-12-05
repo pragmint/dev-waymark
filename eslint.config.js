@@ -94,7 +94,7 @@ export default [
             {
               group: ['*/frontend/scripts/*'],
               message:
-                'Domain/loader/handler code must not import from frontend scripts. Move shared types to src/schemas/ instead.',
+                'Server code must not import frontend scripts. Move shared types to src/schemas/ and shared logic to src/domain/, and import them from there. See docs/decisions/0005-server-code-never-imports-frontend-scripts.md',
             },
           ],
         },
