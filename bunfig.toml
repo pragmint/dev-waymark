@@ -1,6 +1,9 @@
 # Configure the test runner
 [test]
-root = "./src"                # Only look for tests in /src
+# Unit tests live beside their source: the app in src/, the checks in eslint-rules/ and scripts/.
+# test/ holds Playwright specs (bun test:e2e); pipeline/ runs its own tests (bun check:pipeline).
+root = "."
+pathIgnorePatterns = ["test/**", "pipeline/**", ".claude/worktrees/**", "dist/**", "node_modules/**"]
 
 # Configure the package manager
 [install]

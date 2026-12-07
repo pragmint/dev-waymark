@@ -7,6 +7,7 @@ import prettierPlugin from 'eslint-plugin-prettier';
 import cyclomaticPlugin from 'eslint-plugin-cyclomatic-complexity';
 import noNestedTry from './eslint-rules/no-nested-try.js';
 import noInlineEnoentCheck from './eslint-rules/no-inline-enoent-check.js';
+import noInlineEscapeComments from './eslint-rules/no-inline-escape-comments.js';
 import { listOtherWorktreePaths } from './src/domain/worktreeIgnores.ts';
 
 // Other git worktrees are sometimes created as subdirectories of this repo
@@ -21,8 +22,15 @@ function getOtherWorktreeIgnores() {
   }
 }
 
+const TYPED_ALTERNATIVES =
+  "Narrow the type, add a type guard, parse with Zod, or declare the global's type. See docs/decisions/0002-no-inline-escapes.md";
+
 export default [
   js.configs.recommended,
+  {
+    // Decision 0002: no inline escapes. Exceptions live in override blocks in this file.
+    linterOptions: { noInlineConfig: true },
+  },
   {
     files: ['eslint.config.js'],
     languageOptions: {
@@ -54,7 +62,11 @@ export default [
       prettier: prettierPlugin,
       'cyclomatic-complexity': cyclomaticPlugin,
       local: {
-        rules: { 'no-nested-try': noNestedTry, 'no-inline-enoent-check': noInlineEnoentCheck },
+        rules: {
+          'no-nested-try': noNestedTry,
+          'no-inline-enoent-check': noInlineEnoentCheck,
+          'no-inline-escape-comments': noInlineEscapeComments,
+        },
       },
     },
     rules: {
@@ -62,11 +74,30 @@ export default [
       ...prettierConfig.rules,
       'prettier/prettier': 'error',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
-      '@typescript-eslint/no-explicit-any': 'error',
+      // no-explicit-any and ban-ts-comment can't take a custom message, so decision 0002's
+      // no-restricted-syntax selectors and local/no-inline-escape-comments replace them.
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/ban-ts-comment': 'off',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'TSAsExpression > TSAsExpression.expression > TSUnknownKeyword.typeAnnotation',
+          message: `Double cast through unknown. ${TYPED_ALTERNATIVES}`,
+        },
+        {
+          selector: 'TSAsExpression > TSAnyKeyword',
+          message: `Cast to any. ${TYPED_ALTERNATIVES}`,
+        },
+        {
+          selector: ':not(TSAsExpression) > TSAnyKeyword',
+          message: `\`any\` turns off type checking. Use a precise type or \`unknown\`. ${TYPED_ALTERNATIVES}`,
+        },
+      ],
       'no-undef': 'off',
       'cyclomatic-complexity/zee-codeBlockComplexity': 'error',
       'local/no-nested-try': 'error',
       'local/no-inline-enoent-check': 'error',
+      'local/no-inline-escape-comments': 'error',
     },
   },
   {
@@ -94,7 +125,7 @@ export default [
             {
               group: ['*/frontend/scripts/*'],
               message:
-                'Domain/loader/handler code must not import from frontend scripts. Move shared types to src/schemas/ instead.',
+                'Server code must not import frontend scripts. Move shared types to src/schemas/ and shared logic to src/domain/, and import them from there. See docs/decisions/0005-server-code-never-imports-frontend-scripts.md',
             },
           ],
         },

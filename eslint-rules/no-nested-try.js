@@ -7,7 +7,8 @@ export default {
     },
     schema: [],
     messages: {
-      noNestedTry: 'Nested try statements are not allowed within the same function.',
+      noNestedTry:
+        'Nested try in one function. Move the inner try into its own function that returns a result, and call it. See docs/decisions/0003-no-nested-try.md',
     },
   },
   create(context) {

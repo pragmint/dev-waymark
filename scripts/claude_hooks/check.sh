@@ -32,7 +32,7 @@ output=$(bun check 2>&1)
 if [ $? -ne 0 ]; then
   jq -n --arg output "$output" '{
     "decision": "block",
-    "reason": ("Linting, formatting, and type-checking must pass before proceeding. Try running `bun fix`.\n\n" + $output)
+    "reason": ("`bun check` failed. Follow \"When a check fails\" in CLAUDE.md: fix the design the message below points to, and read the decision it links. `bun fix` resolves formatting and auto-fixable lint only. Never silence a check (inline disables, casts, config edits, exceptions); if the rule looks wrong here, stop and ask the user.\n\n" + $output)
   }'
   exit 2 # Exit with code 2 to block
 else
