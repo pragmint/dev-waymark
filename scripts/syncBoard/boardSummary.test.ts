@@ -79,7 +79,8 @@ describe('boardSummary', () => {
     expect(
       boardSummary(
         [
-          { kind: 'close', number: 66, url },
+          { kind: 'close', number: 66, url, reason: 'not planned' },
+          { kind: 'close', number: 66, url, reason: 'completed' },
           { kind: 'unlabel', number: 66, url, label: 'revived' },
           { kind: 'label', number: 66, url, label: 'revived' },
           { kind: 'archive', subject: { draft: 'Dropped idea', itemId: 'PVTI_d' } },
@@ -90,8 +91,9 @@ describe('boardSummary', () => {
       )
     ).toBe(
       [
-        '### Sync the board: 6 change(s) (dry run)',
+        '### Sync the board: 7 change(s) (dry run)',
         `- Would close ${url} as not planned`,
+        `- Would close ${url} as completed`,
         `- Would take the revived label off ${url}`,
         `- Would label ${url} revived`,
         '- Would archive draft "Dropped idea"',

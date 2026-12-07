@@ -24,7 +24,8 @@ export type PlannedChange =
       lastChange: StatusChange | undefined;
     }
   | { kind: 'archive'; subject: DraftRef }
-  | ({ kind: 'close' | 'reopen' } & IssueRef)
+  | ({ kind: 'close'; reason: 'completed' | 'not planned' } & IssueRef)
+  | ({ kind: 'reopen' } & IssueRef)
   | ({ kind: 'label' | 'unlabel'; label: string } & IssueRef)
   | ({ kind: 'comment'; body: string } & IssueRef)
   | ({

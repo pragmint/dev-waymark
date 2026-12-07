@@ -365,10 +365,70 @@ describe('planBoard', () => {
     ).toEqual([]);
   });
 
+  describe('a parent the sync reopened for its sub-issues', () => {
+    const reopenedBy = (actor: string, closedAs = 'COMPLETED') => ({
+      actor,
+      at: '2026-12-07T02:00:00Z',
+      closedAs,
+    });
+    const parent = (overrides: Partial<IssueSnapshot> = {}) =>
+      issue(1, {
+        labels: ['ready-for-agent'],
+        card: onCard(1, 'In review'),
+        lastReopen: reopenedBy('dev-waymark-board'),
+        subIssues: [
+          { number: 2, state: 'CLOSED' },
+          { number: 3, state: 'CLOSED' },
+        ],
+        ...overrides,
+      });
+
+    test('closes it as completed again once its last sub-issue closes', () => {
+      expect(planBoard(snapshot([parent()]))).toEqual([
+        { kind: 'close', number: 1, url: url(1), reason: 'completed' },
+        {
+          kind: 'setStatus',
+          subject: { number: 1, url: url(1), itemId: 'PVTI_1' },
+          from: 'In review',
+          to: 'Done',
+          lastChange,
+        },
+      ]);
+    });
+
+    test('leaves it open while a sub-issue is still open', () => {
+      expect(
+        statusesOf([
+          parent({
+            subIssues: [
+              { number: 2, state: 'CLOSED' },
+              { number: 3, state: 'OPEN' },
+            ],
+          }),
+          issue(3, { parent: 1, card: onCard(3, 'In progress'), pullRequests: [openDraft] }),
+        ])
+      ).toEqual(['#1 In progress']);
+    });
+
+    test.each([
+      ['a person reopened it', { lastReopen: reopenedBy('IanDCarroll') }],
+      [
+        'the sync reopened it as a revival from Not done',
+        { lastReopen: reopenedBy('dev-waymark-board', 'NOT_PLANNED') },
+      ],
+      ['it has no sub-issues', { subIssues: [] }],
+      ['a person dragged it after the reopen', { card: dragged(1, 'In progress') }],
+    ])('leaves it open when %s', (_, overrides) => {
+      expect(
+        planBoard(snapshot([parent(overrides)])).filter(change => change.kind === 'close')
+      ).toEqual([]);
+    });
+  });
+
   describe('drags', () => {
     test('closes an open issue a person dragged to Not done as not planned', () => {
       expect(planBoard(snapshot([issue(1, { card: dragged(1, 'Not done') })]))).toEqual([
-        { kind: 'close', number: 1, url: url(1) },
+        { kind: 'close', number: 1, url: url(1), reason: 'not planned' },
       ]);
     });
 

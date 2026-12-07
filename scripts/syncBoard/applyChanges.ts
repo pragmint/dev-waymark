@@ -13,7 +13,7 @@ export async function applyChanges(gh: Gh, board: Board, changes: PlannedChange[
 async function apply(gh: Gh, board: Board, change: PlannedChange): Promise<void> {
   switch (change.kind) {
     case 'close':
-      await gh(issueCommand('close', change.number, '--reason', 'not planned'));
+      await gh(issueCommand('close', change.number, '--reason', change.reason));
       return;
     case 'label':
       await gh(issueCommand('edit', change.number, '--add-label', change.label));

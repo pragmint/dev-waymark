@@ -23,6 +23,12 @@ export function issueChanges(issue: IssueSnapshot): {
   if (revivedBySubIssues(issue)) {
     return reviveForSubIssues(issue);
   }
+  if (finishedBySubIssues(issue)) {
+    return {
+      issue: { ...issue, state: 'CLOSED', stateReason: 'COMPLETED' },
+      changes: [{ kind: 'close', number: issue.number, url: issue.url, reason: 'completed' }],
+    };
+  }
   const reviver = reviverOf(issue);
   if (reviver !== undefined) {
     return revive(issue, reviver);
@@ -30,7 +36,7 @@ export function issueChanges(issue: IssueSnapshot): {
   if (droppedByDrag(issue)) {
     return {
       issue: { ...issue, state: 'CLOSED', stateReason: 'NOT_PLANNED' },
-      changes: [{ kind: 'close', number: issue.number, url: issue.url }],
+      changes: [{ kind: 'close', number: issue.number, url: issue.url, reason: 'not planned' }],
     };
   }
   return { issue, changes: [] };
@@ -156,6 +162,25 @@ function reviveForSubIssues(issue: IssueSnapshot): {
       },
     ],
   };
+}
+
+/**
+ * The other half of the sub-issue revival: a completed issue the sync reopened because sub-issues
+ * were still open is finished once they've all closed, so it closes as completed again. Not when a
+ * person has reopened or dragged it since, or when the sync reopened it to revive it from Not done.
+ */
+function finishedBySubIssues(issue: IssueSnapshot): boolean {
+  const reopening = issue.lastReopen;
+  const drag = dragOf(issue);
+  return (
+    issue.state === 'OPEN' &&
+    issue.subIssues.length > 0 &&
+    openSubIssues(issue).length === 0 &&
+    reopening !== undefined &&
+    !byPerson(reopening.actor) &&
+    !closedAsNotDone({ stateReason: reopening.closedAs }) &&
+    (drag === undefined || !after(drag.at, reopening.at))
+  );
 }
 
 /** Whether `time` is later than `than`, or `than` never happened. ISO times compare as strings. */

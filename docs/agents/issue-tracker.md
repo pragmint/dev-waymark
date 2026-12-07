@@ -70,7 +70,7 @@ The [dev-waymark board](https://github.com/orgs/pragmint/projects/3) has six Sta
 
 The sync keeps each issue's own status in step with its card. Columns map to statuses as Not done ↔ Not planned (or Duplicate), Backlog ↔ Backlog, Ready ↔ Todo, In progress ↔ In progress, In review ↔ In review and Done ↔ Done. For an open issue whose card ends in Backlog, Ready, In progress or In review, the sync sets the status to match. A closed issue's status comes from GitHub when it closes, and an open issue at Not done (rule 8) keeps the status it had. A ready issue whose status says In progress keeps its claim once the sync has moved its card there.
 
-An issue closed as completed with open sub-issues isn't finished: the sync reopens it with a comment naming them, and it takes its Status from rules 5 onward. One closed as not planned or duplicate stays closed, at Not done.
+An issue closed as completed with open sub-issues isn't finished: the sync reopens it with a comment naming them, and it takes its Status from rules 5 onward. When the last of them closes, the sync closes it as completed again, unless a person has reopened it or dragged its card since. One closed as not planned or duplicate stays closed, at Not done.
 
 Labels the sync reads or writes:
 

@@ -228,6 +228,27 @@ describe('syncBoard', () => {
     ]);
   });
 
+  test('closes a parent it reopened for its sub-issues as completed once they all close', async () => {
+    const parent = rawIssue(1, 'In review');
+    parent.subIssues.nodes.push({ number: 5, state: 'CLOSED' });
+    parent.stateChanges.nodes = [
+      { __typename: 'ClosedEvent', createdAt: '2026-12-07T02:59:00Z', stateReason: 'COMPLETED' },
+      {
+        __typename: 'ReopenedEvent',
+        createdAt: '2026-12-07T03:00:00Z',
+        actor: { login: 'dev-waymark-board' },
+      },
+    ];
+    const { gh, writes } = standInGh([parent]);
+
+    await syncBoard(gh, { kind: 'issue', number: 1 }, false);
+
+    expect(writes()).toEqual([
+      'gh issue close 1 --repo pragmint/dev-waymark --reason completed',
+      moveTo('PVTI_1', 'opt_done'),
+    ]);
+  });
+
   test('closes an issue a person dragged to Not done as not planned', async () => {
     const { gh, writes } = standInGh([rawIssue(5, 'Not done')]);
 
