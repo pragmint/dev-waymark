@@ -46,19 +46,34 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 ## Project board
 
-The [dev-waymark board](https://github.com/orgs/pragmint/projects/3) has six Statuses: **Not done**, **Backlog**, **Ready**, **In progress**, **In review** and **Done**. Don't set a card's Status by hand: `bun run sync:board` derives it from the repo ([decision 0007](../decisions/0007-derive-board-status-from-the-repo.md)). The first rule that matches wins:
+The [dev-waymark board](https://github.com/orgs/pragmint/projects/3) has six Statuses: **Not done**, **Backlog**, **Ready**, **In progress**, **In review** and **Done**. `bun run sync:board` derives each card's Status from the repo ([decision 0007](../decisions/0007-derive-board-status-from-the-repo.md)). The first rule that matches wins:
 
-1. `moves-manually` label → left alone. Add it to a card the sync shouldn't move.
+1. `moves-manually` label → left alone.
 2. Closed as not planned or duplicate → Not done.
 3. Closed otherwise → Done.
-4. An open ready-for-review PR that closes it → In review.
-5. An open draft PR that closes it → In progress.
-6. Open sub-issues → the least advanced of their Statuses.
-7. A PR that closes it was closed unmerged → Not done.
-8. `ready-for-agent` or `ready-for-human` → Ready.
-9. Anything else, draft cards included → Backlog.
+4. Open and dragged by a person to Not done → the sync closes it as not planned.
+5. An open ready-for-review PR that closes it → In review.
+6. An open draft PR that closes it → In progress.
+7. Open sub-issues → the least advanced of their Statuses.
+8. A PR that closes it was closed unmerged, not counting PRs closed before it was revived → Not done.
+9. `ready-for-agent` or `ready-for-human`, and dragged by a person to In progress → In progress.
+10. `ready-for-agent` or `ready-for-human` → Ready.
+11. Anything else, draft cards included → Backlog.
 
-A closed issue with open sub-issues is reopened, with a comment naming them, and then takes its Status from the rules above. `needs-triage` and `needs-info` have no say. Dragging a card to Not done or In progress comes with [#68](https://github.com/pragmint/dev-waymark/issues/68); until then the sync moves a dragged card back.
+`needs-triage` and `needs-info` have no say. A card's last Status change counts as a drag when anyone but the `dev-waymark-board` App made it. Drags take effect at the next sweep (within 5 minutes). What each drag does:
+
+- **An issue to Not done**: the sync closes it as not planned. Use this to drop work.
+- **An issue to In progress**: if it's labelled `ready-for-agent` or `ready-for-human`, it stays there, claiming the work before a PR exists. Otherwise it goes back.
+- **An issue out of Not done**, or **reopening an issue closed as not planned or duplicate**: the sync revives it. It reopens the issue, adds the `revived` label and comments "Revived by @who". Linked PRs closed unmerged before the revival stop counting for rule 8, so the issue doesn't fall straight back to Not done. The revival time is when `revived` was last added; reviving an issue a second time takes the label off and puts it back.
+- **A draft card to Not done**: the sync archives it. Use this to throw away an idea that never became an issue.
+- **Any other drag**, of an issue or a draft card: the sync puts the card back where the rules say.
+
+An issue closed as completed with open sub-issues isn't finished: the sync reopens it with a comment naming them, and it takes its Status from rules 5 onward. One closed as not planned or duplicate stays closed, at Not done.
+
+Labels the sync reads or writes:
+
+- `moves-manually`: the sync leaves the issue alone, whatever happens to it: no Status changes, closes, reopens or revivals. Add it to an odd case the rules get wrong, and move its card by hand.
+- `revived`: the sync adds it when a person revives an issue. Don't add it by hand: the time it was last added is when the issue was revived.
 
 The `Sync the board` workflow runs as the `dev-waymark-board` App on every issue and PR event (and again 30 seconds later), and sweeps the whole board every 5 minutes. Its summary lists each change with who last set the card and when.
 

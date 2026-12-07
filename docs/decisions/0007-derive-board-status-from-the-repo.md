@@ -22,9 +22,9 @@ enforcement:
 
 ## Decision
 
-A card's Status on the dev-waymark board (https://github.com/orgs/pragmint/projects/3) is derived from the repo by a fixed list of rules, first match wins, and only `bun run sync:board` sets it. Add or change a rule in `planBoard` (`scripts/syncBoard/planBoard.ts`) and the rules it calls in `scripts/syncBoard/boardStatus.ts`, with a test at the planner. All GitHub I/O stays in the thin shell: `readBoard.ts` reads a snapshot through `gh`, `applyChanges.ts` makes the planned changes, `syncBoard.ts` wires them, and `boardSummary.ts` reports them.
+A card's Status on the dev-waymark board (https://github.com/orgs/pragmint/projects/3) is derived from the repo by a fixed list of rules, first match wins, and only `bun run sync:board` sets it. Add or change a rule in `planBoard` (`scripts/syncBoard/planBoard.ts`) and the modules it calls, `boardStatus.ts` and `issueChanges.ts`, with a test at the planner. All GitHub I/O stays in the thin shell: `readBoard.ts` reads a snapshot through `gh`, `applyChanges.ts` makes the planned changes, `syncBoard.ts` wires them, and `boardSummary.ts` reports them.
 
-**Canonical example:** `scripts/syncBoard/planBoard.ts:23`
+**Canonical example:** `scripts/syncBoard/planBoard.ts:27`
 
 ```ts
 /** Works out every change that brings the board in line with the repo. Pure: snapshot in, changes out. */
@@ -45,9 +45,11 @@ The rules, first match wins:
 10. `ready-for-*` label → Ready.
 11. Anything else, draft cards included → Backlog.
 
-A closed issue with open sub-issues is reopened first, with a comment naming them (the JTSC sub-issue revival), and then takes its Status from rules 5 onward. `needs-triage` and `needs-info` have no say.
+An issue closed as completed with open sub-issues is reopened first, with a comment naming them (the JTSC sub-issue revival, narrowed so a Feature isn't shown Done while its Tasks are open), and then takes its Status from rules 5 onward. One closed as not planned or duplicate stays closed, at Not done: JTSC reopened a parent on any close reason, which would undo a drag to Not done. `needs-triage` and `needs-info` have no say.
 
-The sync runs as the `dev-waymark-board` GitHub App, through `.github/workflows/sync-board.yml`: on issue and PR events with a rerun 30 seconds later, every 5 minutes, and on `workflow_dispatch`. Because every write the sync makes is the App's, a card's last Status change by anyone else is a person's drag, read from the issue's `ProjectV2ItemStatusChangedEvent` timeline. The board's built-in Status workflows are off.
+Drags and revivals are turned into issue changes in `scripts/syncBoard/issueChanges.ts`, before the rules run. A drag counts only if it's later than whatever it would undo: a drag to Not done must be later than the issue's last reopen and revival, and a drag out of Not done later than the close or PR close that put it there. Reviving (a person dragging an issue out of Not done, or reopening one closed as not planned or duplicate) reopens the issue, adds the `revived` label and comments "Revived by @who". The revival time is when `revived` was last added, read from the issue's `LabeledEvent` timeline, so reviving again takes the label off and puts it back. A draft card at Not done is archived: the sync never puts one there, so a person did.
+
+The sync runs as the `dev-waymark-board` GitHub App, through `.github/workflows/sync-board.yml`: on issue and PR events with a rerun 30 seconds later, every 5 minutes, and on `workflow_dispatch`. Because every write the sync makes is the App's, a card's last Status change by anyone else is a person's drag, read from the issue's `ProjectV2ItemStatusChangedEvent` timeline. The App's login lives in one place, `boardApp` in `boardStatus.ts`; GraphQL names it `dev-waymark-board` and REST `dev-waymark-board[bot]`, and both count as the App. The board's built-in Status workflows are off.
 
 ## Context
 
@@ -76,4 +78,4 @@ The workflow fails with an error linking https://github.com/pragmint/dev-waymark
 
 ## Migration
 
-None: the board is new. Rule 4, rule 9, drags of draft cards and revival by drag (with rule 8's "ignoring PRs closed before a revival") land with https://github.com/pragmint/dev-waymark/issues/68.
+None: the board is new.
