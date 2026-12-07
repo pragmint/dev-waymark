@@ -233,6 +233,7 @@ const IssueSchema = z.object({
           __typename: z.literal('ClosedEvent'),
           createdAt: z.string(),
           stateReason: z.string().nullable(),
+          closer: z.object({ __typename: z.string() }).nullable().optional(),
         }),
         z.object({
           __typename: z.literal('ReopenedEvent'),
@@ -257,7 +258,7 @@ const issueQuery = `query($number:Int!){repository(owner:"${repository.owner}",n
   projectItems(first:20){nodes{id project{id} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}
   timelineItems(last:50,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){nodes{... on ProjectV2ItemStatusChangedEvent{actor{login} createdAt project{id}}}}
   stateChanges:timelineItems(last:20,itemTypes:[CLOSED_EVENT,REOPENED_EVENT]){nodes{__typename
-    ... on ClosedEvent{createdAt stateReason} ... on ReopenedEvent{createdAt actor{login}}}}
+    ... on ClosedEvent{createdAt stateReason closer{__typename}} ... on ReopenedEvent{createdAt actor{login}}}}
   labelEvents:timelineItems(last:100,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{createdAt label{name}}}}
 }}}`;
 
@@ -341,17 +342,26 @@ function snapshotOf(issue: RawIssue, board: Board): Omit<IssueSnapshot, 'readFor
  * When the issue's status last changed, as far as the run can tell. GitHub records no event for a
  * status change, and a card's moves don't touch the issue's `updatedAt`, so an issue updated after
  * anything on its timeline and after its last edit had its status changed then. Closing or
- * reopening an issue sets its status too.
+ * reopening an issue sets its status too, except a close by a merged PR or a commit: nobody chose
+ * that status, so it doesn't move a `moves-manually` card.
  */
 function issueStatusChangedAt(issue: RawIssue, lastReopen: Reopening | undefined) {
   const setAlone = [issue.timeline.updatedAt, issue.lastEditedAt].every(
     time => time === null || issue.updatedAt > time
   );
-  const stateChangedAt = issue.state === 'CLOSED' ? issue.closedAt : lastReopen?.at;
+  const stateChangedAt =
+    issue.state === 'CLOSED' ? (closedByHand(issue) ? issue.closedAt : null) : lastReopen?.at;
   return [setAlone ? issue.updatedAt : undefined, stateChangedAt ?? undefined]
     .filter(time => time !== undefined)
     .sort()
     .at(-1);
+}
+
+/** Whether the issue's last close came from a person rather than a merged PR or a commit. */
+function closedByHand(issue: RawIssue): boolean {
+  const closing = issue.stateChanges.nodes.findLast(event => event.__typename === 'ClosedEvent');
+  const closer = closing?.__typename === 'ClosedEvent' ? closing.closer?.__typename : undefined;
+  return closer !== 'PullRequest' && closer !== 'Commit';
 }
 
 /** The issue's last reopening, with the reason it had been closed until then. */
