@@ -38,6 +38,23 @@ async function apply(gh: Gh, board: Board, change: PlannedChange): Promise<void>
     case 'comment':
       await gh(issueCommand('comment', change.number, '--body', change.body));
       return;
+    case 'setIssueStatus': {
+      const statusId = board.issueStatusIds?.[change.to];
+      if (statusId === undefined) {
+        throw new Error(`The repo has no ${change.to} issue status to set on ${change.url}`);
+      }
+      await gh([
+        'api',
+        'graphql',
+        '-f',
+        `query=${setIssueStatusMutation}`,
+        '-f',
+        `issueId=${change.issueId}`,
+        '-f',
+        `statusId=${statusId}`,
+      ]);
+      return;
+    }
     case 'setStatus': {
       const { subject } = change;
       const itemId =
@@ -59,6 +76,10 @@ async function apply(gh: Gh, board: Board, change: PlannedChange): Promise<void>
     }
   }
 }
+
+/** Sets an issue's status, which closes or reopens it when the status does. */
+const setIssueStatusMutation =
+  'mutation($issueId:ID!,$statusId:ID!){setIssueStatus(input:{issueId:$issueId,statusId:$statusId}){issue{number}}}';
 
 /** `gh issue <verb> <number> --repo pragmint/dev-waymark`, then the rest. */
 function issueCommand(verb: string, number: number, ...rest: string[]): string[] {

@@ -11,9 +11,18 @@ import {
 import { boardNumber, repository, repositorySlug, revivedLabel } from './boardConstants';
 import { byPerson, openSubIssues } from './boardStatus';
 import type { Gh } from './gh';
+import { issueStatuses, type IssueStatus } from './issueStatus';
 
-/** The board's ids, looked up by name each run so nothing hard-codes them. */
-export type Board = { id: string; statusField: string; options: Record<BoardStatus, string> };
+/**
+ * The board's ids, and the repo's issue status ids, looked up by name each run so nothing hard-codes
+ * them. `issueStatusIds` is undefined when the repo has no issue statuses, and the sync leaves them.
+ */
+export type Board = {
+  id: string;
+  statusField: string;
+  options: Record<BoardStatus, string>;
+  issueStatusIds: Record<IssueStatus, string> | undefined;
+};
 
 const BoardSchema = z.object({
   id: z.string(),
@@ -50,7 +59,48 @@ export async function readBoard(gh: Gh): Promise<Board> {
   const options = z
     .record(z.enum(boardStatuses), z.string())
     .parse(Object.fromEntries(boardStatuses.map(status => [status, optionId(status)])));
-  return { id: board.id, statusField: board.field.id, options };
+  return {
+    id: board.id,
+    statusField: board.field.id,
+    options,
+    issueStatusIds: await readIssueStatusIds(gh),
+  };
+}
+
+const PlanningStatusesSchema = z
+  .object({ nodes: z.array(z.object({ id: z.string(), name: z.string() })) })
+  .nullable();
+
+const planningStatusesQuery = `query{repository(owner:"${repository.owner}",name:"${repository.name}"){
+  planningStatuses(first:20){nodes{id name}}
+}}`;
+
+async function readIssueStatusIds(gh: Gh): Promise<Record<IssueStatus, string> | undefined> {
+  const statuses = PlanningStatusesSchema.parse(
+    JSON.parse(
+      await gh([
+        'api',
+        'graphql',
+        '-f',
+        `query=${planningStatusesQuery}`,
+        '--jq',
+        '.data.repository.planningStatuses',
+      ])
+    )
+  );
+  if (statuses === null || statuses.nodes.length === 0) {
+    return undefined;
+  }
+  const statusId = (status: IssueStatus) => {
+    const found = statuses.nodes.find(each => each.name === status);
+    if (found === undefined) {
+      throw new Error(`The repo has no ${status} issue status`);
+    }
+    return found.id;
+  };
+  return z
+    .record(z.enum(issueStatuses), z.string())
+    .parse(Object.fromEntries(issueStatuses.map(status => [status, statusId(status)])));
 }
 
 const ItemListSchema = z.object({
@@ -134,7 +184,12 @@ export async function readPullRequestIssues(gh: Gh, number: number): Promise<num
 
 const IssueSchema = z.object({
   number: z.number(),
+  id: z.string(),
   url: z.string(),
+  updatedAt: z.string(),
+  lastEditedAt: z.string().nullable(),
+  status: z.object({ name: z.string() }).nullable(),
+  timeline: z.object({ updatedAt: z.string() }),
   state: z.enum(['OPEN', 'CLOSED']),
   stateReason: z.string().nullable(),
   closedAt: z.string().nullable(),
@@ -195,7 +250,8 @@ const IssueSchema = z.object({
 type RawIssue = z.infer<typeof IssueSchema>;
 
 const issueQuery = `query($number:Int!){repository(owner:"${repository.owner}",name:"${repository.name}"){issue(number:$number){
-  number url state stateReason closedAt parent{number} labels(first:50){nodes{name}}
+  number id url updatedAt lastEditedAt status{name} timeline:timelineItems(last:1){updatedAt}
+  state stateReason closedAt parent{number} labels(first:50){nodes{name}}
   subIssues(first:100){nodes{number state}}
   closedByPullRequestsReferences(first:50,includeClosedPrs:true){nodes{number state isDraft closedAt}}
   projectItems(first:20){nodes{id project{id} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}
@@ -254,8 +310,10 @@ async function readIssue(gh: Gh, number: number): Promise<RawIssue> {
 }
 
 function snapshotOf(issue: RawIssue, board: Board): Omit<IssueSnapshot, 'readForFamily'> {
+  const lastReopen = lastReopenOf(issue);
   return {
     number: issue.number,
+    id: issue.id,
     url: issue.url,
     state: issue.state,
     stateReason: issue.stateReason,
@@ -264,12 +322,36 @@ function snapshotOf(issue: RawIssue, board: Board): Omit<IssueSnapshot, 'readFor
     subIssues: issue.subIssues.nodes,
     pullRequests: issue.closedByPullRequestsReferences.nodes,
     closedAt: issue.closedAt,
-    lastReopen: lastReopenOf(issue),
+    lastReopen,
     revivedAt:
       issue.labelEvents.nodes.filter(event => event.label.name === revivedLabel).at(-1)
         ?.createdAt ?? null,
     card: cardOf(issue, board),
+    issueStatus:
+      board.issueStatusIds === undefined
+        ? undefined
+        : {
+            name: issueStatuses.find(status => status === issue.status?.name),
+            changedAt: issueStatusChangedAt(issue, lastReopen),
+          },
   };
+}
+
+/**
+ * When the issue's status last changed, as far as the run can tell. GitHub records no event for a
+ * status change, and a card's moves don't touch the issue's `updatedAt`, so an issue updated after
+ * anything on its timeline and after its last edit had its status changed then. Closing or
+ * reopening an issue sets its status too.
+ */
+function issueStatusChangedAt(issue: RawIssue, lastReopen: Reopening | undefined) {
+  const setAlone = [issue.timeline.updatedAt, issue.lastEditedAt].every(
+    time => time === null || issue.updatedAt > time
+  );
+  const stateChangedAt = issue.state === 'CLOSED' ? issue.closedAt : lastReopen?.at;
+  return [setAlone ? issue.updatedAt : undefined, stateChangedAt ?? undefined]
+    .filter(time => time !== undefined)
+    .sort()
+    .at(-1);
 }
 
 /** The issue's last reopening, with the reason it had been closed until then. */

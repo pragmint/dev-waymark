@@ -1,5 +1,6 @@
 // What the sync knows about the repo and the board at the start of a run. The shell reads it from
 // GitHub; the planner turns it into changes without any I/O of its own.
+import type { IssueStatus } from './issueStatus';
 
 /** The board's Statuses, least to most advanced. */
 export const boardStatuses = [
@@ -34,8 +35,17 @@ export type LinkedPullRequest = {
 /** The last time an issue was reopened, by whom, and how it had been closed until then. */
 export type Reopening = { actor: string | undefined; at: string; closedAs: string | null };
 
+/**
+ * The issue's own status, or undefined for none, and when it was last changed, if the run can tell.
+ * GitHub records no event for a status change, so the run can tell only while the change is the
+ * latest thing to happen to the issue, or when the status came from closing or reopening it.
+ */
+export type IssueStatusRead = { name: IssueStatus | undefined; changedAt: string | undefined };
+
 export type IssueSnapshot = {
   number: number;
+  /** The issue's node id, which GraphQL mutations name it by. */
+  id: string;
   url: string;
   state: 'OPEN' | 'CLOSED';
   stateReason: string | null;
@@ -54,6 +64,8 @@ export type IssueSnapshot = {
   readForFamily: boolean;
   /** The issue's card on this board, or undefined when it isn't on the board yet. */
   card: Card | undefined;
+  /** The issue's own status, or undefined when the repo has no issue statuses. */
+  issueStatus: IssueStatusRead | undefined;
 };
 
 /** A card on the board that isn't an issue yet. */

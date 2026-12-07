@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { BoardStatus, IssueSnapshot, Snapshot } from './boardSnapshot';
+import type { IssueStatus } from './issueStatus';
 import { planBoard, type CardRef } from './planBoard';
 
 const url = (number: number) => `https://github.com/pragmint/dev-waymark/issues/${number}`;
@@ -18,6 +19,7 @@ const dragged = (number: number, status: BoardStatus | undefined, at = '2026-12-
 function issue(number: number, overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
   return {
     number,
+    id: `I_${number}`,
     url: url(number),
     state: 'OPEN',
     stateReason: null,
@@ -30,6 +32,7 @@ function issue(number: number, overrides: Partial<IssueSnapshot> = {}): IssueSna
     revivedAt: null,
     readForFamily: false,
     card: onCard(number, 'Backlog'),
+    issueStatus: undefined,
     ...overrides,
   };
 }
@@ -651,6 +654,242 @@ describe('planBoard', () => {
         { kind: 'label', number: 1, url: url(1), label: 'revived' },
         { kind: 'comment', number: 1, url: url(1), body: 'Revived by @IanDCarroll' },
       ]);
+    });
+  });
+
+  describe('issue status', () => {
+    /** An issue status nobody has changed since the card last moved. */
+    const settled = (name: IssueStatus | undefined) => ({ name, changedAt: undefined });
+    /** An issue status a person changed after the card last moved. */
+    const changed = (name: IssueStatus) => ({ name, changedAt: '2026-12-07T05:00:00Z' });
+
+    const issueStatusesOf = (issues: IssueSnapshot[]) =>
+      planBoard(snapshot(issues)).flatMap(change =>
+        change.kind === 'setIssueStatus'
+          ? [`#${change.number} ${change.from ?? 'none'} → ${change.to}`]
+          : []
+      );
+
+    test("sets an open issue's status to match the column the rules give its card", () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, {
+              labels: ['ready-for-agent'],
+              card: onCard(1, 'Backlog'),
+              issueStatus: settled('Backlog'),
+            }),
+          ])
+        )
+      ).toEqual([
+        {
+          kind: 'setStatus',
+          subject: { number: 1, url: url(1), itemId: 'PVTI_1' },
+          from: 'Backlog',
+          to: 'Ready',
+          lastChange,
+        },
+        {
+          kind: 'setIssueStatus',
+          number: 1,
+          url: url(1),
+          issueId: 'I_1',
+          from: 'Backlog',
+          to: 'Todo',
+        },
+      ]);
+    });
+
+    test.each([
+      ['Backlog', 'Backlog', []],
+      ['In progress', 'In progress', []],
+      ['In review', 'In review', []],
+      ['Backlog', undefined, ['#1 none → Backlog']],
+      ['Backlog', 'Todo', ['#1 Todo → Backlog']],
+    ] as const)('an open issue at %s with the status %s gets %j', (column, name, expected) => {
+      const pullRequests =
+        column === 'In review' ? [openReview] : column === 'In progress' ? [openDraft] : [];
+      expect(
+        issueStatusesOf([
+          issue(1, { pullRequests, card: onCard(1, column), issueStatus: settled(name) }),
+        ])
+      ).toEqual([...expected]);
+    });
+
+    test("leaves a closed issue's status, and an open one's at Not done, to GitHub", () => {
+      expect(
+        issueStatusesOf([
+          issue(1, {
+            state: 'CLOSED',
+            card: onCard(1, 'Done'),
+            issueStatus: settled('In progress'),
+          }),
+          issue(2, {
+            pullRequests: [closedEarlier],
+            card: onCard(2, 'Not done'),
+            issueStatus: settled('In progress'),
+          }),
+        ])
+      ).toEqual([]);
+    });
+
+    test("plans no issue status when the repo doesn't have them", () => {
+      expect(issueStatusesOf([issue(1, { card: onCard(1, 'Ready') })])).toEqual([]);
+    });
+
+    test("doesn't set the status of an issue read only for its family and not on the board", () => {
+      expect(
+        issueStatusesOf([
+          issue(1, { readForFamily: true, card: undefined, issueStatus: settled(undefined) }),
+        ])
+      ).toEqual([]);
+    });
+
+    test('sets the status of an issue it revives to its new column', () => {
+      expect(
+        issueStatusesOf([
+          issue(1, {
+            state: 'CLOSED',
+            stateReason: 'NOT_PLANNED',
+            lastReopen: undefined,
+            card: dragged(1, 'Backlog'),
+            closedAt: '2026-12-07T01:00:00Z',
+            issueStatus: settled('Not planned'),
+          }),
+        ])
+      ).toEqual(['#1 Not planned → Backlog']);
+    });
+
+    test('puts back a status a person changed that the rules overrule', () => {
+      expect(
+        planBoard(
+          snapshot([issue(1, { card: onCard(1, 'Backlog'), issueStatus: changed('In review') })])
+        ).map(change => change.kind === 'setIssueStatus' && `${change.from} → ${change.to}`)
+      ).toEqual(['In review → Backlog']);
+    });
+
+    describe('treated as a drag', () => {
+      test('claims a ready issue whose status a person set to In progress', () => {
+        expect(
+          planBoard(
+            snapshot([
+              issue(1, {
+                labels: ['ready-for-agent'],
+                card: onCard(1, 'Ready'),
+                issueStatus: changed('In progress'),
+              }),
+            ])
+          ).map(change => change.kind === 'setStatus' && change.to)
+        ).toEqual(['In progress']);
+      });
+
+      test('keeps the claim once the sync has moved the card to In progress', () => {
+        expect(
+          planBoard(
+            snapshot([
+              issue(1, {
+                labels: ['ready-for-agent'],
+                card: onCard(1, 'In progress'),
+                issueStatus: settled('In progress'),
+              }),
+            ])
+          )
+        ).toEqual([]);
+      });
+
+      test('drops the claim when a person sets the status back to Todo', () => {
+        expect(
+          statusesOf([
+            issue(1, {
+              labels: ['ready-for-agent'],
+              card: dragged(1, 'In progress'),
+              issueStatus: changed('Todo'),
+            }),
+          ])
+        ).toEqual(['#1 Ready']);
+      });
+
+      test('revives an open issue at Not done whose status a person changed since', () => {
+        expect(
+          planBoard(
+            snapshot([
+              issue(1, {
+                pullRequests: [closedEarlier],
+                card: onCard(1, 'Not done'),
+                issueStatus: changed('Todo'),
+              }),
+            ])
+          ).filter(change => change.kind === 'comment')
+        ).toEqual([
+          { kind: 'comment', number: 1, url: url(1), body: 'Revived from its issue status' },
+        ]);
+      });
+
+      test("doesn't count a status change from before the card's last move", () => {
+        expect(
+          planBoard(
+            snapshot([
+              issue(1, {
+                pullRequests: [closedEarlier],
+                card: onCard(1, 'Not done'),
+                issueStatus: { name: 'Todo', changedAt: '2026-12-07T01:00:00Z' },
+              }),
+            ])
+          )
+        ).toEqual([]);
+      });
+    });
+
+    describe('moves-manually', () => {
+      const manual = (overrides: Partial<IssueSnapshot>) =>
+        issue(1, { labels: ['moves-manually'], ...overrides });
+
+      test("moves the card to the issue's status when the status changed last", () => {
+        const planned = planBoard(
+          snapshot([manual({ card: dragged(1, 'Ready'), issueStatus: changed('In review') })])
+        );
+        expect(planned.map(change => change.kind === 'setStatus' && change.to)).toEqual([
+          'In review',
+        ]);
+      });
+
+      test.each([
+        ['Done', 'In progress', 'Done'],
+        ['Not done', 'Todo', 'Not planned'],
+        ['Ready', 'Done', 'Todo'],
+        ['In progress', undefined, 'In progress'],
+      ] as const)(
+        'sets the status from a card a person moved to %s, even closing or reopening it',
+        (column, name, to) => {
+          expect(
+            issueStatusesOf([
+              manual({
+                card: dragged(1, column, '2026-12-07T06:00:00Z'),
+                issueStatus: settled(name),
+              }),
+            ])
+          ).toEqual([`#1 ${name ?? 'none'} → ${to}`]);
+        }
+      );
+
+      test('sets the status from the card when the card moved after the status changed', () => {
+        expect(
+          issueStatusesOf([
+            manual({
+              card: dragged(1, 'Done', '2026-12-07T06:00:00Z'),
+              issueStatus: changed('Todo'),
+            }),
+          ])
+        ).toEqual(['#1 Todo → Done']);
+      });
+
+      test('counts Duplicate as matching Not done', () => {
+        expect(
+          planBoard(
+            snapshot([manual({ card: dragged(1, 'Not done'), issueStatus: settled('Duplicate') })])
+          )
+        ).toEqual([]);
+      });
     });
   });
 });

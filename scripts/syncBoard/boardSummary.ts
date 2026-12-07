@@ -21,6 +21,8 @@ function describe(change: PlannedChange): string {
       return `archive ${nameOf(change.subject)}`;
     case 'comment':
       return `comment on ${change.url}: ${change.body}`;
+    case 'setIssueStatus':
+      return `set the issue status of ${change.url}: ${change.from ?? 'none'} → ${change.to}`;
     case 'setStatus': {
       const from =
         change.subject.itemId === undefined ? 'not on the board' : (change.from ?? 'no Status');
