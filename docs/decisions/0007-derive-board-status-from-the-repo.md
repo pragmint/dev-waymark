@@ -72,9 +72,7 @@ None. One known gap: the sync reads only a card's current Status and who last se
 
 ## Enforcement
 
-`scripts/syncBoard/planBoard.test.ts` covers each rule at the planner; `scripts/syncBoard/syncBoard.test.ts` covers the shell with a stand-in `gh` that records commands; `boardSummary.test.ts` and `gh.test.ts` cover the rest. Run them with `bun test ./scripts`.
-
-The `gates: [test]` above isn't enforced yet. On main, `bunfig.toml`'s test root is `./src` and `tsconfig.json` includes only `src/`, so neither `bun test` nor `bun check` sees `scripts/`: these tests and the sync's types go unchecked by any gate. The gate holds once PR #62 (https://github.com/pragmint/dev-waymark/pull/62), which widens `bunfig.toml`'s test root and `tsconfig.json`'s `include` to `scripts/`, is on main. Until then, run `bun test ./scripts` by hand.
+`scripts/syncBoard/planBoard.test.ts` covers each rule at the planner; `scripts/syncBoard/syncBoard.test.ts` covers the shell with a stand-in `gh` that records commands; `boardSummary.test.ts` and `gh.test.ts` cover the rest. `bun test` runs them and `bun check` type-checks and lints `scripts/`, so CI and the Stop and pre-commit gates hold them.
 
 The workflow fails with an error linking https://github.com/pragmint/dev-waymark/issues/69 when the `BOARD_APP_CLIENT_ID` variable or the `BOARD_APP_PRIVATE_KEY` secret is missing.
 
