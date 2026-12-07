@@ -459,6 +459,29 @@ describe('syncBoard', () => {
       expect(writes()).toEqual([moveTo('PVTI_5', 'opt_done')]);
     });
 
+    test.each(['PullRequest', 'Commit'])(
+      'keeps a moves-manually card where it is when a %s closes the issue, and sets the status from the card',
+      async closer => {
+        const issue = { ...rawIssue(5, 'Ready'), state: 'CLOSED', stateReason: 'COMPLETED' };
+        issue.labels.nodes.push({ name: 'moves-manually' });
+        issue.status = { name: 'Done' };
+        issue.closedAt = '2026-12-07T03:00:00Z';
+        issue.stateChanges.nodes = [
+          {
+            __typename: 'ClosedEvent',
+            createdAt: '2026-12-07T03:00:00Z',
+            stateReason: 'COMPLETED',
+            closer: { __typename: closer },
+          },
+        ];
+        const { gh, writes } = standInGh([issue], {}, planningStatuses);
+
+        await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+        expect(writes()).toEqual([setIssueStatus('I_5', 'IS_todo')]);
+      }
+    );
+
     test('takes a reopen after the card last moved as a change to the status', async () => {
       const issue = rawIssue(5, 'Done');
       issue.labels.nodes.push({ name: 'moves-manually' });
