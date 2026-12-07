@@ -43,3 +43,23 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Frontier query**: list the map's open children, drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+
+## Project board
+
+The [dev-waymark board](https://github.com/orgs/pragmint/projects/3) has six Statuses: **Not done**, **Backlog**, **Ready**, **In progress**, **In review** and **Done**. Don't set a card's Status by hand: `bun run sync:board` derives it from the repo ([decision 0007](../decisions/0007-derive-board-status-from-the-repo.md)). The first rule that matches wins:
+
+1. `moves-manually` label → left alone. Add it to a card the sync shouldn't move.
+2. Closed as not planned or duplicate → Not done.
+3. Closed otherwise → Done.
+4. An open ready-for-review PR that closes it → In review.
+5. An open draft PR that closes it → In progress.
+6. Open sub-issues → the least advanced of their Statuses.
+7. A PR that closes it was closed unmerged → Not done.
+8. `ready-for-agent` or `ready-for-human` → Ready.
+9. Anything else, draft cards included → Backlog.
+
+A closed issue with open sub-issues is reopened, with a comment naming them, and then takes its Status from the rules above. `needs-triage` and `needs-info` have no say. Dragging a card to Not done or In progress comes with [#68](https://github.com/pragmint/dev-waymark/issues/68); until then the sync moves a dragged card back.
+
+The `Sync the board` workflow runs as the `dev-waymark-board` App on every issue and PR event (and again 30 seconds later), and sweeps the whole board every 5 minutes. Its summary lists each change with who last set the card and when.
+
+Run it yourself with `GH_HOST=github.com bun run sync:board all --dry-run` to see what it would change, or without `--dry-run` to apply it with your own `gh` token (which needs the `project` scope). Without `all` it syncs one issue or PR, read from `SUBJECT` (`issue` or `pull-request`) and `NUMBER`.
