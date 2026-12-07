@@ -1,12 +1,6 @@
 import type { IssueSnapshot, StatusChange } from './boardSnapshot';
-import {
-  byPerson,
-  closedAsNotDone,
-  closedPullRequests,
-  movesManually,
-  openSubIssues,
-  revived,
-} from './boardStatus';
+import { movesManually, revivedLabel } from './boardConstants';
+import { byPerson, closedAsNotDone, closedPullRequests, openSubIssues } from './boardStatus';
 import type { PlannedChange } from './planBoard';
 
 /**
@@ -122,10 +116,10 @@ function revive(
     },
     changes: [
       ...(issue.state === 'CLOSED' ? [{ kind: 'reopen' as const, number, url }] : []),
-      ...(issue.labels.includes(revived)
-        ? [{ kind: 'unlabel' as const, number, url, label: revived }]
+      ...(issue.labels.includes(revivedLabel)
+        ? [{ kind: 'unlabel' as const, number, url, label: revivedLabel }]
         : []),
-      { kind: 'label', number, url, label: revived },
+      { kind: 'label', number, url, label: revivedLabel },
       { kind: 'comment', number, url, body: `Revived by @${reviver}` },
     ],
   };

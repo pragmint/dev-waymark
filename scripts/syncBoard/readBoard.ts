@@ -7,13 +7,9 @@ import {
   type IssueSnapshot,
   type Reopening,
 } from './boardSnapshot';
-import { byPerson, openSubIssues, revived } from './boardStatus';
+import { boardNumber, repository, repositorySlug, revivedLabel } from './boardConstants';
+import { byPerson, openSubIssues } from './boardStatus';
 import type { Gh } from './gh';
-
-export const repository = { owner: 'pragmint', name: 'dev-waymark' };
-
-/** The org project's number: https://github.com/orgs/pragmint/projects/3 */
-export const boardNumber = 3;
 
 /** The board's ids, looked up by name each run so nothing hard-codes them. */
 export type Board = { id: string; statusField: string; options: Record<BoardStatus, string> };
@@ -50,14 +46,9 @@ export async function readBoard(gh: Gh): Promise<Board> {
     }
     return option.id;
   };
-  const options: Record<BoardStatus, string> = {
-    'Not done': optionId('Not done'),
-    Backlog: optionId('Backlog'),
-    Ready: optionId('Ready'),
-    'In progress': optionId('In progress'),
-    'In review': optionId('In review'),
-    Done: optionId('Done'),
-  };
+  const options = z
+    .record(z.enum(boardStatuses), z.string())
+    .parse(Object.fromEntries(boardStatuses.map(status => [status, optionId(status)])));
   return { id: board.id, statusField: board.field.id, options };
 }
 
@@ -93,10 +84,11 @@ export async function readBoardItems(gh: Gh): Promise<{ issues: number[]; drafts
       ])
     )
   );
-  const ours = `${repository.owner}/${repository.name}`;
   return {
     issues: items.flatMap(item =>
-      item.content.type === 'Issue' && item.content.repository === ours && item.content.number
+      item.content.type === 'Issue' &&
+      item.content.repository === repositorySlug &&
+      item.content.number
         ? [item.content.number]
         : []
     ),
@@ -131,7 +123,7 @@ export async function readPullRequestIssues(gh: Gh, number: number): Promise<num
         'view',
         String(number),
         '--repo',
-        `${repository.owner}/${repository.name}`,
+        repositorySlug,
         '--json',
         'closingIssuesReferences',
       ])
@@ -265,8 +257,8 @@ function snapshotOf(issue: RawIssue, board: Board): IssueSnapshot {
     closedAt: issue.closedAt,
     lastReopen: lastReopenOf(issue),
     revivedAt:
-      issue.labelEvents.nodes.filter(event => event.label.name === revived).at(-1)?.createdAt ??
-      null,
+      issue.labelEvents.nodes.filter(event => event.label.name === revivedLabel).at(-1)
+        ?.createdAt ?? null,
     card: cardOf(issue, board),
   };
 }

@@ -4,6 +4,7 @@ import {
   type IssueSnapshot,
   type LinkedPullRequest,
 } from './boardSnapshot';
+import { boardApp, movesManually } from './boardConstants';
 
 const readyLabels = ['ready-for-agent', 'ready-for-human'];
 
@@ -11,18 +12,6 @@ const notDoneReasons = ['NOT_PLANNED', 'DUPLICATE'];
 
 /** The Status of an issue's sub-issue, or undefined when the run can't tell. */
 export type SubIssueStatus = (number: number) => BoardStatus | undefined;
-
-/** The label that tells the sync to leave an issue alone. */
-export const movesManually = 'moves-manually';
-
-/** The label the sync adds when a person revives an issue. */
-export const revived = 'revived';
-
-/**
- * The board App the sync runs as. GitHub's GraphQL API names it without the `[bot]` suffix its REST
- * API adds, so both forms are the App.
- */
-export const boardApp = 'dev-waymark-board';
 
 /** Whether a change was made by a person (anyone but the board App), naming them if so. */
 export function byPerson(actor: string | undefined): actor is string {

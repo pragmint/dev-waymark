@@ -1,8 +1,7 @@
+import { boardNumber, repository, repositorySlug } from './boardConstants';
 import type { Gh } from './gh';
 import type { PlannedChange } from './planBoard';
-import { boardNumber, repository, type Board } from './readBoard';
-
-const repo = `${repository.owner}/${repository.name}`;
+import type { Board } from './readBoard';
 
 /** Makes each planned change on GitHub, in order. */
 export async function applyChanges(gh: Gh, board: Board, changes: PlannedChange[]): Promise<void> {
@@ -14,37 +13,13 @@ export async function applyChanges(gh: Gh, board: Board, changes: PlannedChange[
 async function apply(gh: Gh, board: Board, change: PlannedChange): Promise<void> {
   switch (change.kind) {
     case 'close':
-      await gh([
-        'issue',
-        'close',
-        String(change.number),
-        '--repo',
-        repo,
-        '--reason',
-        'not planned',
-      ]);
+      await gh(issueCommand('close', change.number, '--reason', 'not planned'));
       return;
     case 'label':
-      await gh([
-        'issue',
-        'edit',
-        String(change.number),
-        '--repo',
-        repo,
-        '--add-label',
-        change.label,
-      ]);
+      await gh(issueCommand('edit', change.number, '--add-label', change.label));
       return;
     case 'unlabel':
-      await gh([
-        'issue',
-        'edit',
-        String(change.number),
-        '--repo',
-        repo,
-        '--remove-label',
-        change.label,
-      ]);
+      await gh(issueCommand('edit', change.number, '--remove-label', change.label));
       return;
     case 'archive':
       await gh([
@@ -58,10 +33,10 @@ async function apply(gh: Gh, board: Board, change: PlannedChange): Promise<void>
       ]);
       return;
     case 'reopen':
-      await gh(['issue', 'reopen', String(change.number), '--repo', repo]);
+      await gh(issueCommand('reopen', change.number));
       return;
     case 'comment':
-      await gh(['issue', 'comment', String(change.number), '--repo', repo, '--body', change.body]);
+      await gh(issueCommand('comment', change.number, '--body', change.body));
       return;
     case 'setStatus': {
       const { subject } = change;
@@ -83,6 +58,11 @@ async function apply(gh: Gh, board: Board, change: PlannedChange): Promise<void>
       ]);
     }
   }
+}
+
+/** `gh issue <verb> <number> --repo pragmint/dev-waymark`, then the rest. */
+function issueCommand(verb: string, number: number, ...rest: string[]): string[] {
+  return ['issue', verb, String(number), '--repo', repositorySlug, ...rest];
 }
 
 async function addToBoard(gh: Gh, url: string): Promise<string> {
