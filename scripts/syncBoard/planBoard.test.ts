@@ -4,7 +4,15 @@ import { planBoard, type Subject } from './planBoard';
 
 const url = (number: number) => `https://github.com/pragmint/dev-waymark/issues/${number}`;
 
-const lastChange = { actor: 'IanDCarroll', at: '2026-12-07T01:37:27Z' };
+/** The sync's own last move, which is never a drag. */
+const lastChange = { actor: 'dev-waymark-board', at: '2026-12-07T01:37:27Z' };
+
+/** A person's drag of a card to a Status, at a time. */
+const dragged = (number: number, status: BoardStatus | undefined, at = '2026-12-07T03:00:00Z') => ({
+  itemId: `PVTI_${number}`,
+  status,
+  lastChange: { actor: 'IanDCarroll', at },
+});
 
 function issue(number: number, overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
   return {
@@ -16,6 +24,9 @@ function issue(number: number, overrides: Partial<IssueSnapshot> = {}): IssueSna
     parent: null,
     subIssues: [],
     pullRequests: [],
+    closedAt: null,
+    lastReopen: undefined,
+    revivedAt: null,
     card: { itemId: `PVTI_${number}`, status: 'Backlog', lastChange },
     ...overrides,
   };
@@ -27,8 +38,14 @@ const onCard = (number: number, status: BoardStatus | undefined) => ({
   lastChange,
 });
 
-const openReview = { number: 9, state: 'OPEN' as const, isDraft: false };
-const openDraft = { number: 8, state: 'OPEN' as const, isDraft: true };
+const openReview = { number: 9, state: 'OPEN' as const, isDraft: false, closedAt: null };
+const closedEarlier = {
+  number: 7,
+  state: 'CLOSED' as const,
+  isDraft: false,
+  closedAt: '2026-12-07T01:00:00Z',
+};
+const openDraft = { number: 8, state: 'OPEN' as const, isDraft: true, closedAt: null };
 
 const snapshot = (issues: IssueSnapshot[], drafts: Snapshot['drafts'] = []): Snapshot => ({
   issues,
@@ -89,7 +106,7 @@ describe('planBoard', () => {
   });
 
   test('moves a closed issue to Done or Not done whatever its PRs and labels say', () => {
-    const openPullRequest = { number: 9, state: 'OPEN' as const, isDraft: false };
+    const openPullRequest = { number: 9, state: 'OPEN' as const, isDraft: false, closedAt: null };
     expect(
       statusesOf([
         issue(1, {
@@ -109,8 +126,8 @@ describe('planBoard', () => {
         issue(1, {
           labels: ['ready-for-agent'],
           pullRequests: [
-            { number: 8, state: 'OPEN', isDraft: true },
-            { number: 9, state: 'OPEN', isDraft: false },
+            { number: 8, state: 'OPEN', isDraft: true, closedAt: null },
+            { number: 9, state: 'OPEN', isDraft: false, closedAt: null },
           ],
         }),
       ])
@@ -123,8 +140,8 @@ describe('planBoard', () => {
         issue(1, {
           labels: ['ready-for-agent'],
           pullRequests: [
-            { number: 8, state: 'OPEN', isDraft: true },
-            { number: 7, state: 'CLOSED', isDraft: false },
+            { number: 8, state: 'OPEN', isDraft: true, closedAt: null },
+            { number: 7, state: 'CLOSED', isDraft: false, closedAt: null },
           ],
         }),
       ])
@@ -136,7 +153,7 @@ describe('planBoard', () => {
       statusesOf([
         issue(1, {
           labels: ['ready-for-agent'],
-          pullRequests: [{ number: 7, state: 'CLOSED', isDraft: false }],
+          pullRequests: [{ number: 7, state: 'CLOSED', isDraft: false, closedAt: null }],
         }),
       ])
     ).toEqual(['#1 Not done']);
@@ -147,7 +164,7 @@ describe('planBoard', () => {
       statusesOf([
         issue(1, {
           labels: ['ready-for-agent'],
-          pullRequests: [{ number: 7, state: 'MERGED', isDraft: false }],
+          pullRequests: [{ number: 7, state: 'MERGED', isDraft: false, closedAt: null }],
         }),
       ])
     ).toEqual(['#1 Ready']);
@@ -204,7 +221,7 @@ describe('planBoard', () => {
       statusesOf([
         issue(1, {
           subIssues: [{ number: 2, state: 'OPEN' }],
-          pullRequests: [{ number: 7, state: 'CLOSED', isDraft: false }],
+          pullRequests: [{ number: 7, state: 'CLOSED', isDraft: false, closedAt: null }],
         }),
         issue(2, { parent: 1, labels: ['ready-for-agent'], card: onCard(2, 'Ready') }),
       ])
@@ -298,18 +315,23 @@ describe('planBoard', () => {
     ]);
   });
 
-  test('revives a parent closed as not planned too', () => {
-    const changes = planBoard(
-      snapshot([
-        issue(1, {
-          state: 'CLOSED',
-          stateReason: 'NOT_PLANNED',
-          subIssues: [{ number: 2, state: 'OPEN' }],
-        }),
-      ])
-    );
-    expect(changes.map(change => change.kind)).toEqual(['reopen', 'comment']);
-  });
+  test.each(['NOT_PLANNED', 'DUPLICATE'])(
+    'leaves a parent closed as %s with open sub-issues closed, at Not done',
+    reason => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, {
+              state: 'CLOSED',
+              stateReason: reason,
+              card: onCard(1, 'Not done'),
+              subIssues: [{ number: 2, state: 'OPEN' }],
+            }),
+          ])
+        )
+      ).toEqual([]);
+    }
+  );
 
   test('leaves a closed parent whose sub-issues are all closed closed', () => {
     expect(
@@ -324,5 +346,268 @@ describe('planBoard', () => {
         ])
       )
     ).toEqual([]);
+  });
+
+  describe('drags', () => {
+    test('closes an open issue a person dragged to Not done as not planned', () => {
+      expect(planBoard(snapshot([issue(1, { card: dragged(1, 'Not done') })]))).toEqual([
+        { kind: 'close', number: 1, url: url(1) },
+      ]);
+    });
+
+    test('revives a closed not-planned issue a person dragged out of Not done', () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, {
+              state: 'CLOSED',
+              stateReason: 'NOT_PLANNED',
+              closedAt: '2026-12-07T02:00:00Z',
+              labels: ['ready-for-agent'],
+              pullRequests: [closedEarlier],
+              card: dragged(1, 'Ready'),
+            }),
+          ])
+        )
+      ).toEqual([
+        { kind: 'reopen', number: 1, url: url(1) },
+        { kind: 'label', number: 1, url: url(1), label: 'revived' },
+        { kind: 'comment', number: 1, url: url(1), body: 'Revived by @IanDCarroll' },
+      ]);
+    });
+
+    test('puts back a drag made before the issue was closed as not planned', () => {
+      expect(
+        statusesOf([
+          issue(1, {
+            state: 'CLOSED',
+            stateReason: 'NOT_PLANNED',
+            closedAt: '2026-12-07T04:00:00Z',
+            card: dragged(1, 'In progress'),
+          }),
+        ])
+      ).toEqual(['#1 Not done']);
+    });
+
+    test('revives an open issue a person dragged out of Not done after its PR closed', () => {
+      expect(
+        planBoard(
+          snapshot([issue(1, { pullRequests: [closedEarlier], card: dragged(1, 'Ready') })])
+        )
+      ).toEqual([
+        { kind: 'label', number: 1, url: url(1), label: 'revived' },
+        { kind: 'comment', number: 1, url: url(1), body: 'Revived by @IanDCarroll' },
+        {
+          kind: 'setStatus',
+          subject: { number: 1, url: url(1), itemId: 'PVTI_1' },
+          from: 'Ready',
+          to: 'Backlog',
+          lastChange: dragged(1, 'Ready').lastChange,
+        },
+      ]);
+    });
+
+    test('puts back a drag made before the linked PR closed unmerged', () => {
+      expect(
+        statusesOf([
+          issue(1, {
+            pullRequests: [{ ...closedEarlier, closedAt: '2026-12-07T04:00:00Z' }],
+            card: dragged(1, 'Backlog'),
+          }),
+        ])
+      ).toEqual(['#1 Not done']);
+    });
+
+    test("doesn't revive a parent dragged out of Not done that its sub-issues hold there", () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, { subIssues: [{ number: 2, state: 'OPEN' }], card: dragged(1, 'Backlog') }),
+            issue(2, { parent: 1, pullRequests: [closedEarlier], card: onCard(2, 'Not done') }),
+          ])
+        ).map(change => change.kind)
+      ).toEqual(['setStatus']);
+    });
+  });
+
+  describe('other drags', () => {
+    test.each(['ready-for-agent', 'ready-for-human'])(
+      'keeps an issue labelled %s that a person dragged to In progress there',
+      label => {
+        expect(
+          planBoard(snapshot([issue(1, { labels: [label], card: dragged(1, 'In progress') })]))
+        ).toEqual([]);
+      }
+    );
+
+    test("puts back a drag to In progress of an issue that isn't ready", () => {
+      expect(statusesOf([issue(1, { card: dragged(1, 'In progress') })])).toEqual(['#1 Backlog']);
+    });
+
+    test('puts a ready issue the App left at In progress back to Ready', () => {
+      expect(
+        statusesOf([issue(1, { labels: ['ready-for-agent'], card: onCard(1, 'In progress') })])
+      ).toEqual(['#1 Ready']);
+    });
+
+    test.each(['Backlog', 'Ready', 'In review', 'Done', undefined] as const)(
+      'puts back a drag of an issue to %s',
+      status => {
+        expect(
+          statusesOf([issue(1, { pullRequests: [openDraft], card: dragged(1, status) })])
+        ).toEqual(['#1 In progress']);
+      }
+    );
+
+    test("doesn't close an issue the App left at Not done", () => {
+      expect(
+        planBoard(snapshot([issue(1, { card: onCard(1, 'Not done') })])).map(change => change.kind)
+      ).toEqual(['setStatus']);
+    });
+
+    test('archives a draft card dragged to Not done', () => {
+      expect(
+        planBoard(snapshot([], [{ title: 'Dropped idea', card: dragged(5, 'Not done') }]))
+      ).toEqual([{ kind: 'archive', subject: { draft: 'Dropped idea', itemId: 'PVTI_5' } }]);
+    });
+
+    test.each(['Ready', 'In progress', 'In review', 'Done'] as const)(
+      'puts a draft card dragged to %s back to Backlog',
+      status => {
+        expect(statusesOf([], [{ title: 'An idea', card: dragged(5, status) }])).toEqual([
+          'draft "An idea" Backlog',
+        ]);
+      }
+    );
+
+    test('leaves an issue labelled moves-manually alone whatever is dragged or reopened', () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, { labels: ['moves-manually'], card: dragged(1, 'Not done') }),
+            issue(2, {
+              labels: ['moves-manually'],
+              state: 'CLOSED',
+              stateReason: 'NOT_PLANNED',
+              card: dragged(2, 'Ready'),
+            }),
+            issue(3, {
+              labels: ['moves-manually'],
+              lastReopen: {
+                actor: 'IanDCarroll',
+                at: '2026-12-07T03:00:00Z',
+                closedAs: 'NOT_PLANNED',
+              },
+              card: onCard(3, 'Not done'),
+            }),
+          ])
+        )
+      ).toEqual([]);
+    });
+  });
+
+  describe('revival', () => {
+    const reopened = (actor: string, closedAs: string | null) => ({
+      actor,
+      at: '2026-12-07T03:00:00Z',
+      closedAs,
+    });
+
+    test.each(['NOT_PLANNED', 'DUPLICATE'])(
+      'revives an issue a person reopened after it was closed as %s',
+      closedAs => {
+        expect(
+          planBoard(
+            snapshot([
+              issue(1, {
+                lastReopen: reopened('IanDCarroll', closedAs),
+                pullRequests: [closedEarlier],
+                card: onCard(1, 'Not done'),
+              }),
+            ])
+          )
+        ).toEqual([
+          { kind: 'label', number: 1, url: url(1), label: 'revived' },
+          { kind: 'comment', number: 1, url: url(1), body: 'Revived by @IanDCarroll' },
+          {
+            kind: 'setStatus',
+            subject: { number: 1, url: url(1), itemId: 'PVTI_1' },
+            from: 'Not done',
+            to: 'Backlog',
+            lastChange,
+          },
+        ]);
+      }
+    );
+
+    test("doesn't close an issue reopened since a person dragged it to Not done", () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, {
+              lastReopen: reopened('IanDCarroll', 'NOT_PLANNED'),
+              card: dragged(1, 'Not done', '2026-12-07T02:00:00Z'),
+            }),
+          ])
+        ).map(change => change.kind)
+      ).toEqual(['label', 'comment', 'setStatus']);
+    });
+
+    test.each([
+      ['a person reopened after it was closed as completed', reopened('IanDCarroll', 'COMPLETED')],
+      ['the App reopened', reopened('dev-waymark-board', 'NOT_PLANNED')],
+      [
+        'the App reopened, as GitHub REST names it',
+        reopened('dev-waymark-board[bot]', 'NOT_PLANNED'),
+      ],
+    ])("doesn't revive an issue %s", (_, lastReopen) => {
+      expect(planBoard(snapshot([issue(1, { lastReopen })]))).toEqual([]);
+    });
+
+    test("doesn't revive a reopened issue again once it's been revived", () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, {
+              labels: ['revived'],
+              lastReopen: reopened('IanDCarroll', 'NOT_PLANNED'),
+              revivedAt: '2026-12-07T03:00:05Z',
+            }),
+          ])
+        )
+      ).toEqual([]);
+    });
+
+    test('ignores linked PRs closed before the revival, but not those closed after it', () => {
+      const revivedAt = '2026-12-07T02:00:00Z';
+      expect(
+        statusesOf([
+          issue(1, { revivedAt, card: onCard(1, 'Not done'), pullRequests: [closedEarlier] }),
+          issue(2, {
+            revivedAt,
+            pullRequests: [closedEarlier, { ...closedEarlier, closedAt: '2026-12-07T05:00:00Z' }],
+          }),
+        ])
+      ).toEqual(['#1 Backlog', '#2 Not done']);
+    });
+
+    test('takes `revived` off and puts it back to revive an issue revived before', () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, {
+              labels: ['revived'],
+              revivedAt: '2026-12-07T00:00:00Z',
+              pullRequests: [closedEarlier],
+              card: dragged(1, 'Backlog'),
+            }),
+          ])
+        )
+      ).toEqual([
+        { kind: 'unlabel', number: 1, url: url(1), label: 'revived' },
+        { kind: 'label', number: 1, url: url(1), label: 'revived' },
+        { kind: 'comment', number: 1, url: url(1), body: 'Revived by @IanDCarroll' },
+      ]);
+    });
   });
 });

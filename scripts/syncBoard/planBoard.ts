@@ -1,5 +1,6 @@
-import type { BoardStatus, Card, IssueSnapshot, Snapshot, StatusChange } from './boardSnapshot';
-import { boardStatus, movesManually, openSubIssues } from './boardStatus';
+import type { BoardStatus, Card, Snapshot, StatusChange } from './boardSnapshot';
+import { boardStatus } from './boardStatus';
+import { issueChanges } from './issueChanges';
 
 /**
  * The card a Status change is for: an issue's, whose item id is undefined when it isn't on the board
@@ -17,16 +18,19 @@ export type PlannedChange =
       to: BoardStatus;
       lastChange: StatusChange | undefined;
     }
+  | { kind: 'archive'; subject: Extract<Subject, { draft: string }> }
+  | { kind: 'close'; number: number; url: string }
   | { kind: 'reopen'; number: number; url: string }
+  | { kind: 'label' | 'unlabel'; number: number; url: string; label: string }
   | { kind: 'comment'; number: number; url: string; body: string };
 
 /** Works out every change that brings the board in line with the repo. Pure: snapshot in, changes out. */
 export function planBoard(snapshot: Snapshot): PlannedChange[] {
-  const issues = new Map(snapshot.issues.map(issue => [issue.number, asRevived(issue)]));
+  const changed = new Map(snapshot.issues.map(issue => [issue.number, issueChanges(issue)]));
   const settled = new Map<number, BoardStatus | undefined>();
 
   const statusOf = (number: number): BoardStatus | undefined => {
-    const issue = issues.get(number);
+    const issue = changed.get(number)?.issue;
     if (issue === undefined) {
       return undefined;
     }
@@ -41,47 +45,20 @@ export function planBoard(snapshot: Snapshot): PlannedChange[] {
 
   return [
     ...snapshot.issues.flatMap(issue => [
-      ...revival(issue),
+      ...(changed.get(issue.number)?.changes ?? []),
       ...setStatus(
         { number: issue.number, url: issue.url, itemId: issue.card?.itemId },
         issue.card,
         statusOf(issue.number)
       ),
     ]),
-    ...snapshot.drafts.flatMap(draft =>
-      setStatus({ draft: draft.title, itemId: draft.card.itemId }, draft.card, 'Backlog')
-    ),
-  ];
-}
-
-/** JTSC's sub-issue revival: a closed issue with open sub-issues isn't finished, so it reopens. */
-function revives(issue: IssueSnapshot): boolean {
-  return (
-    issue.state === 'CLOSED' &&
-    !issue.labels.includes(movesManually) &&
-    openSubIssues(issue).length > 0
-  );
-}
-
-function asRevived(issue: IssueSnapshot): IssueSnapshot {
-  return revives(issue) ? { ...issue, state: 'OPEN', stateReason: null } : issue;
-}
-
-function revival(issue: IssueSnapshot): PlannedChange[] {
-  if (!revives(issue)) {
-    return [];
-  }
-  const subIssues = openSubIssues(issue)
-    .map(number => `#${number}`)
-    .join(', ');
-  return [
-    { kind: 'reopen', number: issue.number, url: issue.url },
-    {
-      kind: 'comment',
-      number: issue.number,
-      url: issue.url,
-      body: `Revived because these sub-issues are still open: ${subIssues}.`,
-    },
+    ...snapshot.drafts.flatMap(draft => {
+      const subject = { draft: draft.title, itemId: draft.card.itemId };
+      // The sync never puts a draft at Not done, so one there was dragged by a person to throw it away.
+      return draft.card.status === 'Not done'
+        ? [{ kind: 'archive' as const, subject }]
+        : setStatus(subject, draft.card, 'Backlog');
+    }),
   ];
 }
 

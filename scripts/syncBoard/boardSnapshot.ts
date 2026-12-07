@@ -26,7 +26,11 @@ export type LinkedPullRequest = {
   number: number;
   state: 'OPEN' | 'CLOSED' | 'MERGED';
   isDraft: boolean;
+  closedAt: string | null;
 };
+
+/** The last time an issue was reopened, by whom, and how it had been closed until then. */
+export type Reopening = { actor: string | undefined; at: string; closedAs: string | null };
 
 export type IssueSnapshot = {
   number: number;
@@ -37,6 +41,10 @@ export type IssueSnapshot = {
   parent: number | null;
   subIssues: { number: number; state: 'OPEN' | 'CLOSED' }[];
   pullRequests: LinkedPullRequest[];
+  closedAt: string | null;
+  lastReopen: Reopening | undefined;
+  /** When the `revived` label was last added. Linked PRs closed before then don't count. */
+  revivedAt: string | null;
   /** The issue's card on this board, or undefined when it isn't on the board yet. */
   card: Card | undefined;
 };
