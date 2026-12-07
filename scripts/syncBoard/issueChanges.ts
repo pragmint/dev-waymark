@@ -1,6 +1,12 @@
-import type { IssueSnapshot, StatusChange } from './boardSnapshot';
+import type { IssueSnapshot } from './boardSnapshot';
 import { movesManually, revivedLabel } from './boardConstants';
-import { byPerson, closedAsNotDone, closedPullRequests, openSubIssues } from './boardStatus';
+import {
+  byPerson,
+  closedAsNotDone,
+  closedPullRequests,
+  dragOf,
+  openSubIssues,
+} from './boardStatus';
 import type { PlannedChange } from './planBoard';
 
 /**
@@ -30,32 +36,24 @@ export function issueChanges(issue: IssueSnapshot): {
   return { issue, changes: [] };
 }
 
-/** A person's drag: the card's last Status change, when someone other than the App made it. */
-function dragOf(issue: IssueSnapshot): (StatusChange & { actor: string }) | undefined {
-  const lastChange = issue.card?.lastChange;
-  return lastChange !== undefined && byPerson(lastChange.actor)
-    ? { ...lastChange, actor: lastChange.actor }
-    : undefined;
-}
-
 /** Rule 4: an open issue a person dragged to Not done since it was last reopened or revived. */
 function droppedByDrag(issue: IssueSnapshot): boolean {
   const drag = dragOf(issue);
   return (
     issue.state === 'OPEN' &&
-    issue.card?.status === 'Not done' &&
-    drag !== undefined &&
+    drag?.to === 'Not done' &&
     after(drag.at, issue.lastReopen?.at ?? null) &&
     after(drag.at, issue.revivedAt)
   );
 }
 
 /**
- * The person reviving an issue: reopening it after it was closed as not planned or duplicate, or
- * dragging it out of Not done after whatever put it there. A reopen counts only once the sync has
- * set the card and only if it came after that, so reopens from before the sync never revive.
+ * Who revives an issue: a person reopening it after it was closed as not planned or duplicate, or
+ * moving it out of Not done after whatever put it there, by its card or its issue status. A reopen
+ * counts only once the sync has set the card and only if it came after that, so reopens from before
+ * the sync never revive. `by` is undefined when GitHub doesn't say who: for an issue status change.
  */
-function reviverOf(issue: IssueSnapshot): string | undefined {
+function reviverOf(issue: IssueSnapshot): { by: string | undefined } | undefined {
   const reopening = issue.lastReopen;
   const lastSyncAt = issue.card?.lastSyncAt;
   if (
@@ -67,14 +65,14 @@ function reviverOf(issue: IssueSnapshot): string | undefined {
     lastSyncAt !== undefined &&
     after(reopening.at, lastSyncAt)
   ) {
-    return reopening.actor;
+    return { by: reopening.actor };
   }
   const drag = dragOf(issue);
-  if (drag === undefined || issue.card?.status === 'Not done') {
+  if (drag === undefined || drag.to === 'Not done') {
     return undefined;
   }
   const notDoneSince = notDoneSinceOf(issue);
-  return notDoneSince !== undefined && after(drag.at, notDoneSince) ? drag.actor : undefined;
+  return notDoneSince !== undefined && after(drag.at, notDoneSince) ? { by: drag.by } : undefined;
 }
 
 /**
@@ -104,7 +102,7 @@ function notDoneSinceOf(issue: IssueSnapshot): string | null | undefined {
  */
 function revive(
   issue: IssueSnapshot,
-  reviver: string
+  reviver: { by: string | undefined }
 ): { issue: IssueSnapshot; changes: PlannedChange[] } {
   const { number, url } = issue;
   return {
@@ -120,7 +118,13 @@ function revive(
         ? [{ kind: 'unlabel' as const, number, url, label: revivedLabel }]
         : []),
       { kind: 'label', number, url, label: revivedLabel },
-      { kind: 'comment', number, url, body: `Revived by @${reviver}` },
+      {
+        kind: 'comment',
+        number,
+        url,
+        body:
+          reviver.by === undefined ? 'Revived from its issue status' : `Revived by @${reviver.by}`,
+      },
     ],
   };
 }

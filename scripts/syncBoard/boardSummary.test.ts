@@ -75,7 +75,7 @@ describe('boardSummary', () => {
     expect(boardSummary([], false)).toBe('### Sync the board: 0 change(s)');
   });
 
-  test('names the issue changes a drag or revival brings', () => {
+  test('names the issue changes a drag, revival or issue status brings', () => {
     expect(
       boardSummary(
         [
@@ -83,16 +83,20 @@ describe('boardSummary', () => {
           { kind: 'unlabel', number: 66, url, label: 'revived' },
           { kind: 'label', number: 66, url, label: 'revived' },
           { kind: 'archive', subject: { draft: 'Dropped idea', itemId: 'PVTI_d' } },
+          { kind: 'setIssueStatus', number: 66, url, issueId: 'I_66', from: undefined, to: 'Todo' },
+          { kind: 'setIssueStatus', number: 66, url, issueId: 'I_66', from: 'Todo', to: 'Done' },
         ],
         true
       )
     ).toBe(
       [
-        '### Sync the board: 4 change(s) (dry run)',
+        '### Sync the board: 6 change(s) (dry run)',
         `- Would close ${url} as not planned`,
         `- Would take the revived label off ${url}`,
         `- Would label ${url} revived`,
         '- Would archive draft "Dropped idea"',
+        `- Would set the issue status of ${url}: none → Todo`,
+        `- Would set the issue status of ${url}: Todo → Done`,
       ].join('\n')
     );
   });

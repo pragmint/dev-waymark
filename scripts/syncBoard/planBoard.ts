@@ -1,6 +1,7 @@
 import type { BoardStatus, Card, Snapshot, StatusChange } from './boardSnapshot';
 import { boardStatus } from './boardStatus';
 import { issueChanges } from './issueChanges';
+import { issueStatusChanges, type IssueStatus } from './issueStatus';
 
 /** An issue, by its number and its URL. */
 export type IssueRef = { number: number; url: string };
@@ -25,7 +26,13 @@ export type PlannedChange =
   | { kind: 'archive'; subject: DraftRef }
   | ({ kind: 'close' | 'reopen' } & IssueRef)
   | ({ kind: 'label' | 'unlabel'; label: string } & IssueRef)
-  | ({ kind: 'comment'; body: string } & IssueRef);
+  | ({ kind: 'comment'; body: string } & IssueRef)
+  | ({
+      kind: 'setIssueStatus';
+      issueId: string;
+      from: IssueStatus | undefined;
+      to: IssueStatus;
+    } & IssueRef);
 
 /** Works out every change that brings the board in line with the repo. Pure: snapshot in, changes out. */
 export function planBoard(snapshot: Snapshot): PlannedChange[] {
@@ -47,18 +54,24 @@ export function planBoard(snapshot: Snapshot): PlannedChange[] {
   };
 
   return [
-    ...snapshot.issues.flatMap(issue => [
-      ...(changed.get(issue.number)?.changes ?? []),
+    ...snapshot.issues.flatMap(issue => {
+      const { issue: after, changes } = changed.get(issue.number) ?? { issue, changes: [] };
       // Only the issues a run is about, and their parents, are added to the board, so a run never
       // drags in a whole family of sub-issues; auto-add sub-issues covers those.
-      ...(issue.card === undefined && issue.readForFamily
-        ? []
-        : setStatus(
-            { number: issue.number, url: issue.url, itemId: issue.card?.itemId },
-            issue.card,
-            statusOf(issue.number)
-          )),
-    ]),
+      if (issue.card === undefined && issue.readForFamily) {
+        return changes;
+      }
+      const column = statusOf(issue.number);
+      return [
+        ...changes,
+        ...setStatus(
+          { number: issue.number, url: issue.url, itemId: issue.card?.itemId },
+          issue.card,
+          column
+        ),
+        ...issueStatusChanges(after, column),
+      ];
+    }),
     ...snapshot.drafts.flatMap(draft => {
       const subject = { draft: draft.title, itemId: draft.card.itemId };
       // The sync never puts a draft at Not done, so one there was dragged by a person to throw it away.

@@ -48,7 +48,7 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 The [dev-waymark board](https://github.com/orgs/pragmint/projects/3) has six Statuses: **Not done**, **Backlog**, **Ready**, **In progress**, **In review** and **Done**. `bun run sync:board` derives each card's Status from the repo ([decision 0007](../decisions/0007-derive-board-status-from-the-repo.md)). The first rule that matches wins:
 
-1. `moves-manually` label → left alone.
+1. `moves-manually` label → left alone, but kept in step with its issue status (see below).
 2. Closed as not planned or duplicate → Not done.
 3. Closed otherwise → Done.
 4. Open and dragged by a person to Not done → the sync closes it as not planned.
@@ -60,19 +60,21 @@ The [dev-waymark board](https://github.com/orgs/pragmint/projects/3) has six Sta
 10. `ready-for-agent` or `ready-for-human` → Ready.
 11. Anything else, draft cards included → Backlog.
 
-`needs-triage` and `needs-info` have no say. A card's last Status change counts as a drag when anyone but the `dev-waymark-board` App made it. Drags take effect at the next sweep (within 5 minutes). What each drag does:
+`needs-triage` and `needs-info` have no say. A card's last Status change counts as a drag when anyone but the `dev-waymark-board` App made it. So does a change to the issue's own status (the issue's Status dropdown on GitHub) made after the card last moved, to the column that status maps to. Drags take effect at the next sweep (within 5 minutes). What each drag does:
 
 - **An issue to Not done**: the sync closes it as not planned. Use this to drop work.
 - **An issue to In progress**: if it's labelled `ready-for-agent` or `ready-for-human`, it stays there, claiming the work before a PR exists. Otherwise it goes back.
-- **An issue out of Not done**, or **reopening an issue closed as not planned or duplicate**: the sync revives it. It reopens the issue, adds the `revived` label and comments "Revived by @who". Linked PRs closed unmerged before the revival stop counting for rule 8, so the issue doesn't fall straight back to Not done. The revival time is when `revived` was last added; reviving an issue a second time takes the label off and puts it back. A reopen counts only if it came after the sync last set the card, so reopens from before the sync ran, or on an issue whose card it has never set, revive nothing.
+- **An issue out of Not done**, or **reopening an issue closed as not planned or duplicate**: the sync revives it. It reopens the issue, adds the `revived` label and comments "Revived by @who" ("Revived from its issue status" when the status was changed, since GitHub doesn't say who changed it). Linked PRs closed unmerged before the revival stop counting for rule 8, so the issue doesn't fall straight back to Not done. The revival time is when `revived` was last added; reviving an issue a second time takes the label off and puts it back. A reopen counts only if it came after the sync last set the card, so reopens from before the sync ran, or on an issue whose card it has never set, revive nothing.
 - **A draft card to Not done**: the sync archives it. Use this to throw away an idea that never became an issue.
 - **Any other drag**, of an issue or a draft card: the sync puts the card back where the rules say.
+
+The sync keeps each issue's own status in step with its card. Columns map to statuses as Not done ↔ Not planned (or Duplicate), Backlog ↔ Backlog, Ready ↔ Todo, In progress ↔ In progress, In review ↔ In review and Done ↔ Done. For an open issue whose card ends in Backlog, Ready, In progress or In review, the sync sets the status to match. A closed issue's status comes from GitHub when it closes, and an open issue at Not done (rule 8) keeps the status it had. A ready issue whose status says In progress keeps its claim once the sync has moved its card there.
 
 An issue closed as completed with open sub-issues isn't finished: the sync reopens it with a comment naming them, and it takes its Status from rules 5 onward. One closed as not planned or duplicate stays closed, at Not done.
 
 Labels the sync reads or writes:
 
-- `moves-manually`: the sync leaves the issue alone, whatever happens to it: no Status changes, closes, reopens or revivals. Add it to an odd case the rules get wrong, and move its card by hand.
+- `moves-manually`: the rules leave the issue alone: no closes, reopens or revivals of their own. Add it to an odd case the rules get wrong, and move it by hand, by its card or its issue status: the sync keeps the two in step, whichever changed last. Moving the card to Done or Not done sets the status to Done or Not planned, which closes the issue; moving it out reopens it. Changing the status, or closing or reopening the issue, moves the card.
 - `revived`: the sync adds it when a person revives an issue. Don't add it by hand: the time it was last added is when the issue was revived.
 
 The `sync-board` workflow (`.github/workflows/sync-board.yml`) runs as the `dev-waymark-board` App on every issue and PR event (and again 30 seconds later), and sweeps the whole board every 5 minutes. Only one run goes at a time; GitHub keeps just the newest waiting run, and the next sweep covers any it drops. Its summary lists each change with who last set an issue's card and when (GitHub doesn't say who last moved a draft card). The board's auto-add puts new issues on it; as a backstop, a run adds the issues it is about, and their parents, when they aren't there yet. It never adds anything else: sub-issues it reads only for their Status are left to auto-add sub-issues, and a sweep starts from the cards already on the board.

@@ -26,7 +26,12 @@ type RawIssue = ReturnType<typeof rawIssue>;
 function rawIssue(number: number, status: string | null = 'Backlog') {
   return {
     number,
+    id: `I_${number}`,
     url: url(number),
+    updatedAt: '2026-12-07T00:30:00Z',
+    lastEditedAt: null as string | null,
+    status: null as { name: string } | null,
+    timeline: { updatedAt: '2026-12-07T02:00:00Z' },
     state: 'OPEN',
     stateReason: null as string | null,
     parent: null as { number: number } | null,
@@ -69,11 +74,32 @@ function rawIssue(number: number, status: string | null = 'Backlog') {
   };
 }
 
-function standInGh(issues: RawIssue[], answers: Record<string, string> = {}) {
+/** The repo's issue statuses, as GitHub lists them when the repo has them. */
+const planningStatuses = {
+  nodes: [
+    { id: 'IS_backlog', name: 'Backlog' },
+    { id: 'IS_todo', name: 'Todo' },
+    { id: 'IS_progress', name: 'In progress' },
+    { id: 'IS_review', name: 'In review' },
+    { id: 'IS_done', name: 'Done' },
+    { id: 'IS_notplanned', name: 'Not planned' },
+    { id: 'IS_duplicate', name: 'Duplicate' },
+  ],
+};
+
+/** A gh that reads these issues. The repo has no issue statuses unless it's given them. */
+function standInGh(
+  issues: RawIssue[],
+  answers: Record<string, string> = {},
+  statuses: typeof planningStatuses | null = null
+) {
   const commands: string[] = [];
   const gh = async (args: string[]) => {
     const command = `gh ${args.join(' ')}`;
     commands.push(command);
+    if (command.includes('planningStatuses(')) {
+      return JSON.stringify(statuses);
+    }
     const issueRead = /^gh api graphql -F number=(\d+)/.exec(command);
     if (issueRead) {
       return JSON.stringify(issues.find(each => each.number === Number(issueRead[1])));
@@ -85,13 +111,22 @@ function standInGh(issues: RawIssue[], answers: Record<string, string> = {}) {
   };
   const writes = () =>
     commands.filter(command =>
-      /^gh (project item-(edit|add|archive)|issue (reopen|comment|close|edit))/.test(command)
+      /^gh (project item-(edit|add|archive)|issue (reopen|comment|close|edit)|api graphql -f query=mutation)/.test(
+        command
+      )
     );
   return { gh, commands, writes };
 }
 
 const moveTo = (item: string, option: string) =>
   `gh project item-edit --project-id ${projectId} --field-id ${fieldId} --id ${item} --single-select-option-id ${option}`;
+
+const setIssueStatus = (issueId: string, statusId: string) =>
+  expect.stringMatching(
+    new RegExp(
+      `^gh api graphql -f query=mutation.*setIssueStatus.* -f issueId=${issueId} -f statusId=${statusId}$`
+    )
+  );
 
 const itemList = (items: object[]) => ({
   'gh project item-list 3 --owner pragmint': JSON.stringify({ items, totalCount: items.length }),
@@ -362,6 +397,107 @@ describe('syncBoard', () => {
       `- Would comment on ${url(1)}: Revived because these sub-issues are still open: #5.`,
       `- Would move ${url(1)}: Done → Backlog, last set by IanDCarroll at 2026-12-07T01:00:00Z`,
     ]);
+  });
+
+  describe('issue status', () => {
+    test('sets the issue status to match the column the card moves to', async () => {
+      const issue = rawIssue(5, 'Backlog');
+      issue.labels.nodes.push({ name: 'ready-for-agent' });
+      issue.status = { name: 'Backlog' };
+      const { gh, writes } = standInGh([issue], {}, planningStatuses);
+
+      const summary = await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+      expect(writes()).toEqual([moveTo('PVTI_5', 'opt_ready'), setIssueStatus('I_5', 'IS_todo')]);
+      expect(summary.split('\n')).toContain(
+        `- Did set the issue status of ${url(5)}: Backlog → Todo`
+      );
+    });
+
+    test('moves a moves-manually card to a status changed after anything else on the issue', async () => {
+      const issue = rawIssue(5, 'Ready');
+      issue.labels.nodes.push({ name: 'moves-manually' });
+      issue.status = { name: 'In review' };
+      issue.updatedAt = '2026-12-07T03:00:00Z';
+      issue.lastEditedAt = '2026-12-07T02:30:00Z';
+      const { gh, writes } = standInGh([issue], {}, planningStatuses);
+
+      await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+      expect(writes()).toEqual([moveTo('PVTI_5', 'opt_review')]);
+    });
+
+    test.each([
+      ['its timeline', { updatedAt: '2026-12-07T02:00:00Z' }],
+      [
+        'its last edit',
+        { updatedAt: '2026-12-07T03:00:00Z', lastEditedAt: '2026-12-07T03:00:00Z' },
+      ],
+    ])(
+      "sets a moves-manually issue's status from its card when the issue was updated with %s",
+      async (_, times) => {
+        const issue = { ...rawIssue(5, 'Ready'), ...times };
+        issue.labels.nodes.push({ name: 'moves-manually' });
+        issue.status = { name: 'In review' };
+        const { gh, writes } = standInGh([issue], {}, planningStatuses);
+
+        await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+        expect(writes()).toEqual([setIssueStatus('I_5', 'IS_todo')]);
+      }
+    );
+
+    test('takes a close after the card last moved as a change to the status', async () => {
+      const issue = { ...rawIssue(5, 'In progress'), state: 'CLOSED', stateReason: 'COMPLETED' };
+      issue.labels.nodes.push({ name: 'moves-manually' });
+      issue.status = { name: 'Done' };
+      issue.closedAt = '2026-12-07T03:00:00Z';
+      const { gh, writes } = standInGh([issue], {}, planningStatuses);
+
+      await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+      expect(writes()).toEqual([moveTo('PVTI_5', 'opt_done')]);
+    });
+
+    test('takes a reopen after the card last moved as a change to the status', async () => {
+      const issue = rawIssue(5, 'Done');
+      issue.labels.nodes.push({ name: 'moves-manually' });
+      issue.status = { name: 'Todo' };
+      issue.stateChanges.nodes = [
+        {
+          __typename: 'ReopenedEvent',
+          createdAt: '2026-12-07T03:00:00Z',
+          actor: { login: 'Dave' },
+        },
+      ];
+      const { gh, writes } = standInGh([issue], {}, planningStatuses);
+
+      await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+      expect(writes()).toEqual([moveTo('PVTI_5', 'opt_ready')]);
+    });
+
+    test("fails, naming the issue status, when the repo's statuses lack one", async () => {
+      const { gh } = standInGh(
+        [rawIssue(5)],
+        {},
+        {
+          nodes: planningStatuses.nodes.filter(status => status.name !== 'Todo'),
+        }
+      );
+
+      await expect(syncBoard(gh, { kind: 'issue', number: 5 }, false)).rejects.toThrow(
+        'The repo has no Todo issue status'
+      );
+    });
+
+    test('leaves issue statuses alone when the repo has none', async () => {
+      const { gh, writes } = standInGh([rawIssue(5, 'Ready')], {}, { nodes: [] });
+
+      await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+      expect(writes()).toEqual([moveTo('PVTI_5', 'opt_backlog')]);
+    });
   });
 
   test("fails, naming the Status, when the board's Status field lacks one", async () => {
