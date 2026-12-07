@@ -6,8 +6,9 @@ name: sync-board
 # checks every card every 5 minutes. The job holds the board App's key, so it runs only the base
 # branch's code: pull request events come through pull_request_target, which takes this workflow
 # file from the base branch, where pull_request would take it from the PR's branch and let any
-# same-repo branch rewrite the steps that hold the key. The checkout below is the base commit too,
-# and pull requests from forks are skipped.
+# same-repo branch rewrite the steps that hold the key. The checkout below is the base branch's tip
+# too (github.sha), not the PR's base.sha: that is the base commit when the PR's branch last
+# changed, which on an older PR can predate this sync. Pull requests from forks are skipped.
 on:
   pull_request_target:
     types: [opened, reopened, ready_for_review, converted_to_draft, edited, closed]
@@ -39,7 +40,7 @@ jobs:
     steps:
       - name: Check out the base branch
         env:
-          COMMIT: ${{ github.event.pull_request.base.sha || github.sha }}
+          COMMIT: ${{ github.sha }}
         run: |
           git init --quiet
           git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$COMMIT"
