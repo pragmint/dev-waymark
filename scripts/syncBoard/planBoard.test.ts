@@ -48,8 +48,7 @@ describe('planBoard', () => {
     expect(planBoard(snapshot([issue(1, { card: onCard(1, 'Ready') })]))).toEqual([
       {
         kind: 'setStatus',
-        subject: { number: 1, url: url(1) },
-        itemId: 'PVTI_1',
+        subject: { number: 1, url: url(1), itemId: 'PVTI_1' },
         from: 'Ready',
         to: 'Backlog',
         lastChange,
@@ -291,8 +290,7 @@ describe('planBoard', () => {
       },
       {
         kind: 'setStatus',
-        subject: { number: 1, url: url(1) },
-        itemId: 'PVTI_1',
+        subject: { number: 1, url: url(1), itemId: 'PVTI_1' },
         from: 'Done',
         to: 'In progress',
         lastChange,

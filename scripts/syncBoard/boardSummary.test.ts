@@ -14,27 +14,38 @@ const changes: PlannedChange[] = [
   },
   {
     kind: 'setStatus',
-    subject: { number: 66, url },
-    itemId: 'PVTI_66',
+    subject: { number: 66, url, itemId: 'PVTI_66' },
     from: 'Done',
     to: 'Ready',
     lastChange: { actor: 'IanDCarroll', at: '2026-12-07T01:37:27Z' },
   },
   {
     kind: 'setStatus',
-    subject: { number: 67, url: url.replace('66', '67') },
-    itemId: undefined,
+    subject: { number: 67, url: url.replace('66', '67'), itemId: undefined },
     from: undefined,
     to: 'Backlog',
     lastChange: undefined,
   },
   {
     kind: 'setStatus',
-    subject: { draft: 'An idea' },
-    itemId: 'PVTI_d',
+    subject: { draft: 'An idea', itemId: 'PVTI_d' },
     from: 'Ready',
     to: 'Backlog',
     lastChange: { actor: undefined, at: '2026-12-06T10:00:00Z' },
+  },
+  {
+    kind: 'setStatus',
+    subject: { number: 68, url: url.replace('66', '68'), itemId: 'PVTI_68' },
+    from: undefined,
+    to: 'Ready',
+    lastChange: undefined,
+  },
+  {
+    kind: 'setStatus',
+    subject: { draft: 'No Status yet', itemId: 'PVTI_e' },
+    from: undefined,
+    to: 'Backlog',
+    lastChange: undefined,
   },
 ];
 
@@ -42,12 +53,14 @@ describe('boardSummary', () => {
   test('lists each planned change with who last set the card and when', () => {
     expect(boardSummary(changes, false)).toBe(
       [
-        '### Sync the board: 5 change(s)',
+        '### Sync the board: 7 change(s)',
         `- Did reopen ${url}`,
         `- Did comment on ${url}: Revived because these sub-issues are still open: #68.`,
         `- Did move ${url}: Done → Ready, last set by IanDCarroll at 2026-12-07T01:37:27Z`,
         '- Did move https://github.com/pragmint/dev-waymark/issues/67: not on the board → Backlog',
         '- Did move draft "An idea": Ready → Backlog, last set by someone unknown at 2026-12-06T10:00:00Z',
+        '- Did move https://github.com/pragmint/dev-waymark/issues/68: no Status → Ready',
+        '- Did move draft "No Status yet": no Status → Backlog',
       ].join('\n')
     );
   });

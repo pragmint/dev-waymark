@@ -14,7 +14,8 @@ function describe(change: PlannedChange): string {
     case 'comment':
       return `comment on ${change.url}: ${change.body}`;
     case 'setStatus': {
-      const from = change.from ?? 'not on the board';
+      const from =
+        change.subject.itemId === undefined ? 'not on the board' : (change.from ?? 'no Status');
       return `move ${nameOf(change.subject)}: ${from} → ${change.to}${lastSet(change)}`;
     }
   }

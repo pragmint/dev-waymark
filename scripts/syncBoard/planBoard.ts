@@ -1,15 +1,18 @@
 import type { BoardStatus, Card, IssueSnapshot, Snapshot, StatusChange } from './boardSnapshot';
 import { boardStatus, movesManually, openSubIssues } from './boardStatus';
 
-/** The card a Status change is for: an issue's, or a draft's by its title. */
-export type Subject = { number: number; url: string } | { draft: string };
+/**
+ * The card a Status change is for: an issue's, whose item id is undefined when it isn't on the board
+ * yet, so it's added first; or a draft's, named by its title.
+ */
+export type Subject =
+  | { number: number; url: string; itemId: string | undefined }
+  | { draft: string; itemId: string };
 
 export type PlannedChange =
   | {
       kind: 'setStatus';
       subject: Subject;
-      /** Undefined when the issue isn't on the board yet, so it's added first. */
-      itemId: string | undefined;
       from: BoardStatus | undefined;
       to: BoardStatus;
       lastChange: StatusChange | undefined;
@@ -39,9 +42,15 @@ export function planBoard(snapshot: Snapshot): PlannedChange[] {
   return [
     ...snapshot.issues.flatMap(issue => [
       ...revival(issue),
-      ...setStatus({ number: issue.number, url: issue.url }, issue.card, statusOf(issue.number)),
+      ...setStatus(
+        { number: issue.number, url: issue.url, itemId: issue.card?.itemId },
+        issue.card,
+        statusOf(issue.number)
+      ),
     ]),
-    ...snapshot.drafts.flatMap(draft => setStatus({ draft: draft.title }, draft.card, 'Backlog')),
+    ...snapshot.drafts.flatMap(draft =>
+      setStatus({ draft: draft.title, itemId: draft.card.itemId }, draft.card, 'Backlog')
+    ),
   ];
 }
 
@@ -88,7 +97,6 @@ function setStatus(
     {
       kind: 'setStatus',
       subject,
-      itemId: card?.itemId,
       from: card?.status,
       to,
       lastChange: card?.lastChange,
