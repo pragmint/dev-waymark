@@ -1,0 +1,278 @@
+import { describe, expect, test } from 'bun:test';
+import { parseArguments, syncBoard } from './syncBoard';
+
+const projectId = 'PVT_board';
+const fieldId = 'PVTSSF_status';
+
+const url = (number: number) => `https://github.com/pragmint/dev-waymark/issues/${number}`;
+
+const board = {
+  id: projectId,
+  field: {
+    id: fieldId,
+    options: [
+      { id: 'opt_notdone', name: 'Not done' },
+      { id: 'opt_backlog', name: 'Backlog' },
+      { id: 'opt_ready', name: 'Ready' },
+      { id: 'opt_progress', name: 'In progress' },
+      { id: 'opt_review', name: 'In review' },
+      { id: 'opt_done', name: 'Done' },
+    ],
+  },
+};
+
+type RawIssue = ReturnType<typeof rawIssue>;
+
+function rawIssue(number: number, status: string | null = 'Backlog') {
+  return {
+    number,
+    url: url(number),
+    state: 'OPEN',
+    stateReason: null as string | null,
+    parent: null as { number: number } | null,
+    labels: { nodes: [] as { name: string }[] },
+    subIssues: { nodes: [] as { number: number; state: string }[] },
+    closedByPullRequestsReferences: {
+      nodes: [] as { number: number; state: string; isDraft: boolean }[],
+    },
+    projectItems: {
+      nodes:
+        status === null
+          ? []
+          : [
+              { id: 'PVTI_other', project: { id: 'PVT_other' }, fieldValueByName: null },
+              {
+                id: `PVTI_${number}`,
+                project: { id: projectId },
+                fieldValueByName: { name: status },
+              },
+            ],
+    },
+    timelineItems: {
+      nodes: [
+        {
+          actor: { login: 'IanDCarroll' },
+          createdAt: '2026-12-07T01:00:00Z',
+          project: { id: projectId },
+        },
+        {
+          actor: { login: 'someone-else' },
+          createdAt: '2026-12-07T02:00:00Z',
+          project: { id: 'PVT_other' },
+        },
+        {},
+      ] as object[],
+    },
+  };
+}
+
+function standInGh(issues: RawIssue[], answers: Record<string, string> = {}) {
+  const commands: string[] = [];
+  const gh = async (args: string[]) => {
+    const command = `gh ${args.join(' ')}`;
+    commands.push(command);
+    const issueRead = /^gh api graphql -F number=(\d+)/.exec(command);
+    if (issueRead) {
+      return JSON.stringify(issues.find(each => each.number === Number(issueRead[1])));
+    }
+    if (command.includes('organization(login:')) {
+      return JSON.stringify(board);
+    }
+    return Object.entries(answers).find(([start]) => command.startsWith(start))?.[1] ?? '';
+  };
+  const writes = () =>
+    commands.filter(command =>
+      /^gh (project item-(edit|add)|issue (reopen|comment|close|edit))/.test(command)
+    );
+  return { gh, commands, writes };
+}
+
+const moveTo = (item: string, option: string) =>
+  `gh project item-edit --project-id ${projectId} --field-id ${fieldId} --id ${item} --single-select-option-id ${option}`;
+
+const itemList = (items: object[]) => ({
+  'gh project item-list 3 --owner pragmint': JSON.stringify({ items, totalCount: items.length }),
+});
+
+describe('syncBoard', () => {
+  test('moves the triggering issue to the Status the rules give it', async () => {
+    const issue = { ...rawIssue(5, 'Ready') };
+    const { gh, writes } = standInGh([issue]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([moveTo('PVTI_5', 'opt_backlog')]);
+  });
+
+  test('reads an issue from dev-waymark by number', async () => {
+    const { gh, commands } = standInGh([rawIssue(5)]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(commands.filter(command => command.startsWith('gh api graphql -F'))).toEqual([
+      expect.stringMatching(
+        /^gh api graphql -F number=5 -f query=.*repository\(owner:"pragmint",name:"dev-waymark"\).* --jq \.data\.repository\.issue$/s
+      ),
+    ]);
+  });
+
+  test("reports the last Status change on this board, not another project's", async () => {
+    const { gh } = standInGh([rawIssue(5, 'Ready')]);
+
+    const summary = await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(summary).toContain(
+      `- Did move ${url(5)}: Ready → Backlog, last set by IanDCarroll at 2026-12-07T01:00:00Z`
+    );
+  });
+
+  test("also syncs the issue's parent and the parent's open sub-issues", async () => {
+    const child = { ...rawIssue(5, 'Backlog'), parent: { number: 1 } };
+    child.closedByPullRequestsReferences.nodes.push({ number: 9, state: 'OPEN', isDraft: true });
+    const parent = rawIssue(1, 'Backlog');
+    parent.subIssues.nodes.push({ number: 5, state: 'OPEN' }, { number: 6, state: 'OPEN' });
+    const sibling = { ...rawIssue(6, 'Ready'), parent: { number: 1 } };
+    sibling.labels.nodes.push({ name: 'ready-for-agent' });
+    const { gh, writes } = standInGh([child, parent, sibling]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([moveTo('PVTI_5', 'opt_progress'), moveTo('PVTI_1', 'opt_ready')]);
+  });
+
+  test('adds an issue that is not on the board before setting its Status', async () => {
+    const { gh, writes } = standInGh([rawIssue(5, null)], {
+      'gh project item-add': 'PVTI_new\n',
+    });
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([
+      `gh project item-add 3 --owner pragmint --url ${url(5)} --format json --jq .id`,
+      moveTo('PVTI_new', 'opt_backlog'),
+    ]);
+  });
+
+  test('reopens a closed parent with an open sub-issue and comments why', async () => {
+    const parent = { ...rawIssue(1, 'Done'), state: 'CLOSED', stateReason: 'COMPLETED' };
+    parent.subIssues.nodes.push({ number: 5, state: 'OPEN' });
+    const { gh, writes } = standInGh([parent, { ...rawIssue(5), parent: { number: 1 } }]);
+
+    await syncBoard(gh, { kind: 'issue', number: 1 }, false);
+
+    expect(writes()).toEqual([
+      'gh issue reopen 1 --repo pragmint/dev-waymark',
+      'gh issue comment 1 --repo pragmint/dev-waymark --body Revived because these sub-issues are still open: #5.',
+      moveTo('PVTI_1', 'opt_backlog'),
+    ]);
+  });
+
+  test('syncs the issues a pull request closes', async () => {
+    const { gh, writes } = standInGh([rawIssue(5, 'Ready')], {
+      'gh pr view 9 --repo pragmint/dev-waymark --json closingIssuesReferences': JSON.stringify({
+        closingIssuesReferences: [{ number: 5 }],
+      }),
+    });
+
+    await syncBoard(gh, { kind: 'pull-request', number: 9 }, false);
+
+    expect(writes()).toEqual([moveTo('PVTI_5', 'opt_backlog')]);
+  });
+
+  test("sweeps every dev-waymark issue and draft card on the board, and nothing else's", async () => {
+    const { gh, writes } = standInGh(
+      [rawIssue(5, 'Ready'), rawIssue(6, 'Backlog')],
+      itemList([
+        { id: 'PVTI_5', content: { type: 'Issue', number: 5, repository: 'pragmint/dev-waymark' } },
+        { id: 'PVTI_6', content: { type: 'Issue', number: 6, repository: 'pragmint/dev-waymark' } },
+        { id: 'PVTI_x', content: { type: 'Issue', number: 7, repository: 'pragmint/elsewhere' } },
+        { id: 'PVTI_pr', content: { type: 'PullRequest', number: 9 } },
+        { id: 'PVTI_d', status: 'Ready', content: { type: 'DraftIssue', title: 'An idea' } },
+        { id: 'PVTI_e', content: { type: 'DraftIssue', title: 'No Status yet' } },
+      ])
+    );
+
+    await syncBoard(gh, { kind: 'all' }, false);
+
+    expect(writes()).toEqual([
+      moveTo('PVTI_5', 'opt_backlog'),
+      moveTo('PVTI_d', 'opt_backlog'),
+      moveTo('PVTI_e', 'opt_backlog'),
+    ]);
+  });
+
+  test('writes nothing in a dry run, but still reports what it would change', async () => {
+    const parent = { ...rawIssue(1, 'Done'), state: 'CLOSED', stateReason: 'COMPLETED' };
+    parent.subIssues.nodes.push({ number: 5, state: 'OPEN' });
+    const { gh, writes } = standInGh([parent, rawIssue(5, null)]);
+
+    const summary = await syncBoard(gh, { kind: 'issue', number: 1 }, true);
+
+    expect(writes()).toEqual([]);
+    expect(summary.split('\n')).toEqual([
+      '### Sync the board: 4 change(s) (dry run)',
+      `- Would reopen ${url(1)}`,
+      `- Would comment on ${url(1)}: Revived because these sub-issues are still open: #5.`,
+      `- Would move ${url(1)}: Done → Backlog, last set by IanDCarroll at 2026-12-07T01:00:00Z`,
+      `- Would move ${url(5)}: not on the board → Backlog`,
+    ]);
+  });
+
+  test("fails, naming the Status, when the board's Status field lacks one", async () => {
+    const { gh } = standInGh([rawIssue(5)]);
+    const realOptions = board.field.options;
+    board.field.options = realOptions.filter(option => option.name !== 'In review');
+    try {
+      await expect(syncBoard(gh, { kind: 'issue', number: 5 }, false)).rejects.toThrow(
+        "The board's Status field has no In review option"
+      );
+    } finally {
+      board.field.options = realOptions;
+    }
+  });
+
+  test('fails when gh answers with something other than an issue', async () => {
+    const { gh } = standInGh([]);
+
+    await expect(syncBoard(gh, { kind: 'issue', number: 5 }, false)).rejects.toThrow();
+  });
+});
+
+describe('parseArguments', () => {
+  test('sweeps the board for all', () => {
+    expect(parseArguments(['all'], {})).toEqual({ target: { kind: 'all' }, dryRun: false });
+  });
+
+  test('turns on a dry run for --dry-run', () => {
+    expect(parseArguments(['all', '--dry-run'], {})).toEqual({
+      target: { kind: 'all' },
+      dryRun: true,
+    });
+  });
+
+  test.each(['issue', 'pull-request'] as const)(
+    'syncs the %s the workflow names in SUBJECT and NUMBER',
+    subject => {
+      expect(parseArguments([], { SUBJECT: subject, NUMBER: '12' })).toEqual({
+        target: { kind: subject, number: 12 },
+        dryRun: false,
+      });
+    }
+  );
+
+  test('sweeps the board when the workflow names all as its SUBJECT', () => {
+    expect(parseArguments([], { SUBJECT: 'all', NUMBER: '' })).toEqual({
+      target: { kind: 'all' },
+      dryRun: false,
+    });
+  });
+
+  test.each([
+    [['everything'], {}],
+    [[], {}],
+    [[], { SUBJECT: 'issue', NUMBER: 'twelve' }],
+    [[], { SUBJECT: 'discussion', NUMBER: '12' }],
+  ])('explains its usage for %p with %p', (argv, env) => {
+    expect(() => parseArguments(argv, env)).toThrow('Usage: bun run sync:board [all] [--dry-run]');
+  });
+});

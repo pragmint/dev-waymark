@@ -1,0 +1,256 @@
+import { z } from 'zod';
+import {
+  boardStatuses,
+  type BoardStatus,
+  type Card,
+  type DraftCard,
+  type IssueSnapshot,
+} from './boardSnapshot';
+import { openSubIssues } from './boardStatus';
+import type { Gh } from './gh';
+
+export const repository = { owner: 'pragmint', name: 'dev-waymark' };
+
+/** The org project's number: https://github.com/orgs/pragmint/projects/3 */
+export const boardNumber = 3;
+
+/** The board's ids, looked up by name each run so nothing hard-codes them. */
+export type Board = { id: string; statusField: string; options: Record<BoardStatus, string> };
+
+const BoardSchema = z.object({
+  id: z.string(),
+  field: z.object({
+    id: z.string(),
+    options: z.array(z.object({ id: z.string(), name: z.string() })),
+  }),
+});
+
+const boardQuery = `query{organization(login:"${repository.owner}"){projectV2(number:${boardNumber}){
+  id field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}
+}}}`;
+
+export async function readBoard(gh: Gh): Promise<Board> {
+  const board = BoardSchema.parse(
+    JSON.parse(
+      await gh([
+        'api',
+        'graphql',
+        '-f',
+        `query=${boardQuery}`,
+        '--jq',
+        '.data.organization.projectV2',
+      ])
+    )
+  );
+  const optionId = (status: BoardStatus) => {
+    const option = board.field.options.find(each => each.name === status);
+    if (option === undefined) {
+      throw new Error(`The board's Status field has no ${status} option`);
+    }
+    return option.id;
+  };
+  const options: Record<BoardStatus, string> = {
+    'Not done': optionId('Not done'),
+    Backlog: optionId('Backlog'),
+    Ready: optionId('Ready'),
+    'In progress': optionId('In progress'),
+    'In review': optionId('In review'),
+    Done: optionId('Done'),
+  };
+  return { id: board.id, statusField: board.field.id, options };
+}
+
+const ItemListSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      status: z.string().optional(),
+      content: z.object({
+        type: z.string(),
+        number: z.number().optional(),
+        repository: z.string().optional(),
+        title: z.string().optional(),
+      }),
+    })
+  ),
+});
+
+/** Every dev-waymark issue on the board, by number, and every draft card. */
+export async function readBoardItems(gh: Gh): Promise<{ issues: number[]; drafts: DraftCard[] }> {
+  const { items } = ItemListSchema.parse(
+    JSON.parse(
+      await gh([
+        'project',
+        'item-list',
+        String(boardNumber),
+        '--owner',
+        repository.owner,
+        '--limit',
+        '1000',
+        '--format',
+        'json',
+      ])
+    )
+  );
+  const ours = `${repository.owner}/${repository.name}`;
+  return {
+    issues: items.flatMap(item =>
+      item.content.type === 'Issue' && item.content.repository === ours && item.content.number
+        ? [item.content.number]
+        : []
+    ),
+    drafts: items.flatMap(item =>
+      item.content.type === 'DraftIssue'
+        ? [
+            {
+              title: item.content.title ?? '',
+              card: { itemId: item.id, status: asStatus(item.status), lastChange: undefined },
+            },
+          ]
+        : []
+    ),
+  };
+}
+
+const PullRequestSchema = z.object({
+  closingIssuesReferences: z.array(z.object({ number: z.number() })),
+});
+
+/** The issues a pull request closes. */
+export async function readPullRequestIssues(gh: Gh, number: number): Promise<number[]> {
+  const pullRequest = PullRequestSchema.parse(
+    JSON.parse(
+      await gh([
+        'pr',
+        'view',
+        String(number),
+        '--repo',
+        `${repository.owner}/${repository.name}`,
+        '--json',
+        'closingIssuesReferences',
+      ])
+    )
+  );
+  return pullRequest.closingIssuesReferences.map(issue => issue.number);
+}
+
+const IssueSchema = z.object({
+  number: z.number(),
+  url: z.string(),
+  state: z.enum(['OPEN', 'CLOSED']),
+  stateReason: z.string().nullable(),
+  parent: z.object({ number: z.number() }).nullable(),
+  labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }),
+  subIssues: z.object({
+    nodes: z.array(z.object({ number: z.number(), state: z.enum(['OPEN', 'CLOSED']) })),
+  }),
+  closedByPullRequestsReferences: z.object({
+    nodes: z.array(
+      z.object({
+        number: z.number(),
+        state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
+        isDraft: z.boolean(),
+      })
+    ),
+  }),
+  projectItems: z.object({
+    nodes: z.array(
+      z.object({
+        id: z.string(),
+        project: z.object({ id: z.string() }),
+        fieldValueByName: z.object({ name: z.string().optional() }).nullable(),
+      })
+    ),
+  }),
+  timelineItems: z.object({
+    nodes: z.array(
+      z.object({
+        actor: z.object({ login: z.string() }).nullable().optional(),
+        createdAt: z.string().optional(),
+        project: z.object({ id: z.string() }).nullable().optional(),
+      })
+    ),
+  }),
+});
+
+type RawIssue = z.infer<typeof IssueSchema>;
+
+const issueQuery = `query($number:Int!){repository(owner:"${repository.owner}",name:"${repository.name}"){issue(number:$number){
+  number url state stateReason parent{number} labels(first:50){nodes{name}}
+  subIssues(first:100){nodes{number state}}
+  closedByPullRequestsReferences(first:50,includeClosedPrs:true){nodes{number state isDraft}}
+  projectItems(first:20){nodes{id project{id} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}
+  timelineItems(last:50,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){nodes{... on ProjectV2ItemStatusChangedEvent{actor{login} createdAt project{id}}}}
+}}}`;
+
+/**
+ * Reads the given issues and the family the rules need: each one's parent, up to the top, and its
+ * open sub-issues, down to the bottom.
+ */
+export async function readIssues(
+  gh: Gh,
+  board: Board,
+  numbers: number[]
+): Promise<IssueSnapshot[]> {
+  const queue = [...numbers];
+  const read = new Map<number, IssueSnapshot>();
+  for (let number = queue.shift(); number !== undefined; number = queue.shift()) {
+    if (read.has(number)) {
+      continue;
+    }
+    const issue = snapshotOf(await readIssue(gh, number), board);
+    read.set(number, issue);
+    queue.push(...openSubIssues(issue), ...(issue.parent === null ? [] : [issue.parent]));
+  }
+  return [...read.values()];
+}
+
+async function readIssue(gh: Gh, number: number): Promise<RawIssue> {
+  return IssueSchema.parse(
+    JSON.parse(
+      await gh([
+        'api',
+        'graphql',
+        '-F',
+        `number=${number}`,
+        '-f',
+        `query=${issueQuery}`,
+        '--jq',
+        '.data.repository.issue',
+      ])
+    )
+  );
+}
+
+function snapshotOf(issue: RawIssue, board: Board): IssueSnapshot {
+  return {
+    number: issue.number,
+    url: issue.url,
+    state: issue.state,
+    stateReason: issue.stateReason,
+    labels: issue.labels.nodes.map(label => label.name),
+    parent: issue.parent?.number ?? null,
+    subIssues: issue.subIssues.nodes,
+    pullRequests: issue.closedByPullRequestsReferences.nodes,
+    card: cardOf(issue, board),
+  };
+}
+
+function cardOf(issue: RawIssue, board: Board): Card | undefined {
+  const item = issue.projectItems.nodes.find(each => each.project.id === board.id);
+  if (item === undefined) {
+    return undefined;
+  }
+  const lastChange = issue.timelineItems.nodes
+    .flatMap(event =>
+      event.project?.id === board.id && event.createdAt !== undefined
+        ? [{ actor: event.actor?.login, at: event.createdAt }]
+        : []
+    )
+    .at(-1);
+  return { itemId: item.id, status: asStatus(item.fieldValueByName?.name), lastChange };
+}
+
+function asStatus(name: string | undefined): BoardStatus | undefined {
+  return boardStatuses.find(status => status === name);
+}
