@@ -2,27 +2,30 @@ import type { BoardStatus, Card, Snapshot, StatusChange } from './boardSnapshot'
 import { boardStatus } from './boardStatus';
 import { issueChanges } from './issueChanges';
 
+/** An issue, by its number and its URL. */
+export type IssueRef = { number: number; url: string };
+
+/** A draft card, named by its title. */
+export type DraftRef = { draft: string; itemId: string };
+
 /**
  * The card a Status change is for: an issue's, whose item id is undefined when it isn't on the board
- * yet, so it's added first; or a draft's, named by its title.
+ * yet, so it's added first; or a draft's.
  */
-export type Subject =
-  | { number: number; url: string; itemId: string | undefined }
-  | { draft: string; itemId: string };
+export type CardRef = (IssueRef & { itemId: string | undefined }) | DraftRef;
 
 export type PlannedChange =
   | {
       kind: 'setStatus';
-      subject: Subject;
+      subject: CardRef;
       from: BoardStatus | undefined;
       to: BoardStatus;
       lastChange: StatusChange | undefined;
     }
-  | { kind: 'archive'; subject: Extract<Subject, { draft: string }> }
-  | { kind: 'close'; number: number; url: string }
-  | { kind: 'reopen'; number: number; url: string }
-  | { kind: 'label' | 'unlabel'; number: number; url: string; label: string }
-  | { kind: 'comment'; number: number; url: string; body: string };
+  | { kind: 'archive'; subject: DraftRef }
+  | ({ kind: 'close' | 'reopen' } & IssueRef)
+  | ({ kind: 'label' | 'unlabel'; label: string } & IssueRef)
+  | ({ kind: 'comment'; body: string } & IssueRef);
 
 /** Works out every change that brings the board in line with the repo. Pure: snapshot in, changes out. */
 export function planBoard(snapshot: Snapshot): PlannedChange[] {
@@ -63,7 +66,7 @@ export function planBoard(snapshot: Snapshot): PlannedChange[] {
 }
 
 function setStatus(
-  subject: Subject,
+  subject: CardRef,
   card: Card | undefined,
   to: BoardStatus | undefined
 ): PlannedChange[] {

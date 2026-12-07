@@ -1,4 +1,4 @@
-import type { PlannedChange, Subject } from './planBoard';
+import type { PlannedChange, CardRef } from './planBoard';
 
 /** The run's report: one line per change, with who last set the card and when. */
 export function boardSummary(changes: PlannedChange[], dryRun: boolean): string {
@@ -29,7 +29,7 @@ function describe(change: PlannedChange): string {
   }
 }
 
-function nameOf(subject: Subject): string {
+function nameOf(subject: CardRef): string {
   return 'draft' in subject ? `draft "${subject.draft}"` : subject.url;
 }
 

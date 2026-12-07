@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { BoardStatus, IssueSnapshot, Snapshot } from './boardSnapshot';
-import { planBoard, type Subject } from './planBoard';
+import { planBoard, type CardRef } from './planBoard';
 
 const url = (number: number) => `https://github.com/pragmint/dev-waymark/issues/${number}`;
 
@@ -56,7 +56,7 @@ const statusesOf = (issues: IssueSnapshot[], drafts: Snapshot['drafts'] = []) =>
     change.kind === 'setStatus' ? [`${nameOf(change.subject)} ${change.to}`] : []
   );
 
-const nameOf = (subject: Subject) =>
+const nameOf = (subject: CardRef) =>
   'draft' in subject ? `draft "${subject.draft}"` : `#${subject.number}`;
 
 describe('planBoard', () => {
