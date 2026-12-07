@@ -93,52 +93,21 @@ export async function readBoardItems(gh: Gh): Promise<{ issues: number[]; drafts
         ? [item.content.number]
         : []
     ),
-    drafts: await readDrafts(
-      gh,
-      items.filter(item => item.content.type === 'DraftIssue')
-    ),
+    drafts: readDrafts(items.filter(item => item.content.type === 'DraftIssue')),
   };
 }
 
 type Item = z.infer<typeof ItemListSchema>['items'][number];
 
-const DraftStatusSchema = z
-  .object({ updatedAt: z.string(), creator: z.object({ login: z.string() }).nullable() })
-  .nullable();
-
-const draftStatusQuery = `query($id:ID!){node(id:$id){... on ProjectV2Item{
-  fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{updatedAt creator{login}}}
-}}}`;
-
 /**
- * The draft cards, each with its last Status change. A draft has no timeline, so the change is read
- * from its Status value: who set it and when.
+ * The draft cards. A draft has no timeline, and its Status value names only who first set it, not
+ * who last moved it, so a draft card has no last change: its rules don't need one.
  */
-async function readDrafts(gh: Gh, items: Item[]): Promise<DraftCard[]> {
-  const drafts: DraftCard[] = [];
-  for (const item of items) {
-    const status = asStatus(item.status);
-    const change =
-      status === undefined
-        ? null
-        : DraftStatusSchema.parse(
-            JSON.parse(
-              await gh([
-                'api',
-                'graphql',
-                '-f',
-                `id=${item.id}`,
-                '-f',
-                `query=${draftStatusQuery}`,
-                '--jq',
-                '.data.node.fieldValueByName',
-              ])
-            )
-          );
-    const changes = change === null ? [] : [{ actor: change.creator?.login, at: change.updatedAt }];
-    drafts.push({ title: item.content.title ?? '', card: cardFrom(item.id, status, changes) });
-  }
-  return drafts;
+function readDrafts(items: Item[]): DraftCard[] {
+  return items.map(item => ({
+    title: item.content.title ?? '',
+    card: cardFrom(item.id, asStatus(item.status), []),
+  }));
 }
 
 const PullRequestSchema = z.object({

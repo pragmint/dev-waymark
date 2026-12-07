@@ -19,8 +19,13 @@ on:
 
 permissions: {}
 
+# One run at a time across the whole board. Runs for different issues still share cards (a parent,
+# a linked PR's issues), and two at once both saw the same parent needing revival and commented
+# twice. GitHub keeps only the newest waiting run, so an event run can be dropped; the sweep within
+# 5 minutes covers what it would have done.
 concurrency:
-  group: sync-board-${{ github.event.pull_request.number || github.event.issue.number || 'sweep' }}
+  group: sync-board
+  cancel-in-progress: false
 
 jobs:
   sync-board:
