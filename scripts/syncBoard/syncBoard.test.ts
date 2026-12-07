@@ -312,9 +312,9 @@ describe('syncBoard', () => {
   });
 
   test("sweeps every dev-waymark issue and draft card on the board, and nothing else's", async () => {
-    const { gh, writes } = standInGh(
-      [rawIssue(5, 'Ready'), rawIssue(6, 'Backlog')],
-      itemList([
+    const { gh, writes } = standInGh([rawIssue(5, 'Ready'), rawIssue(6, 'Backlog')], {
+      'gh api graphql -f id=': 'null',
+      ...itemList([
         { id: 'PVTI_5', content: { type: 'Issue', number: 5, repository: 'pragmint/dev-waymark' } },
         { id: 'PVTI_6', content: { type: 'Issue', number: 6, repository: 'pragmint/dev-waymark' } },
         { id: 'PVTI_x', content: { type: 'Issue', number: 7, repository: 'pragmint/elsewhere' } },
@@ -322,8 +322,8 @@ describe('syncBoard', () => {
         { id: 'PVTI_d', status: 'Ready', content: { type: 'DraftIssue', title: 'An idea' } },
         { id: 'PVTI_e', content: { type: 'DraftIssue', title: 'No Status yet' } },
         { id: 'PVTI_f', status: 'Not done', content: { type: 'DraftIssue', title: 'Dropped' } },
-      ])
-    );
+      ]),
+    });
 
     await syncBoard(gh, { kind: 'all' }, false);
 
@@ -333,6 +333,24 @@ describe('syncBoard', () => {
       moveTo('PVTI_e', 'opt_backlog'),
       'gh project item-archive 3 --owner pragmint --id PVTI_f',
     ]);
+  });
+
+  test('reports who last set a draft card, and when', async () => {
+    const { gh } = standInGh([], {
+      ...itemList([
+        { id: 'PVTI_d', status: 'Ready', content: { type: 'DraftIssue', title: 'An idea' } },
+      ]),
+      'gh api graphql -f id=PVTI_d': JSON.stringify({
+        updatedAt: '2026-12-07T02:00:00Z',
+        creator: { login: 'IanDCarroll' },
+      }),
+    });
+
+    const summary = await syncBoard(gh, { kind: 'all' }, true);
+
+    expect(summary).toContain(
+      '- Would move draft "An idea": Ready → Backlog, last set by IanDCarroll at 2026-12-07T02:00:00Z'
+    );
   });
 
   test('writes nothing in a dry run, but still reports what it would change', async () => {
