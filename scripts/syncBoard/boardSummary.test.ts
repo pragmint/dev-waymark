@@ -74,4 +74,26 @@ describe('boardSummary', () => {
   test('says when there is nothing to change', () => {
     expect(boardSummary([], false)).toBe('### Sync the board: 0 change(s)');
   });
+
+  test('names the issue changes a drag or revival brings', () => {
+    expect(
+      boardSummary(
+        [
+          { kind: 'close', number: 66, url },
+          { kind: 'unlabel', number: 66, url, label: 'revived' },
+          { kind: 'label', number: 66, url, label: 'revived' },
+          { kind: 'archive', subject: { draft: 'Dropped idea', itemId: 'PVTI_d' } },
+        ],
+        true
+      )
+    ).toBe(
+      [
+        '### Sync the board: 4 change(s) (dry run)',
+        `- Would close ${url} as not planned`,
+        `- Would take the revived label off ${url}`,
+        `- Would label ${url} revived`,
+        '- Would archive draft "Dropped idea"',
+      ].join('\n')
+    );
+  });
 });

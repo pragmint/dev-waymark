@@ -32,8 +32,9 @@ function rawIssue(number: number, status: string | null = 'Backlog') {
     parent: null as { number: number } | null,
     labels: { nodes: [] as { name: string }[] },
     subIssues: { nodes: [] as { number: number; state: string }[] },
+    closedAt: null as string | null,
     closedByPullRequestsReferences: {
-      nodes: [] as { number: number; state: string; isDraft: boolean }[],
+      nodes: [] as { number: number; state: string; isDraft: boolean; closedAt: string | null }[],
     },
     projectItems: {
       nodes:
@@ -63,6 +64,8 @@ function rawIssue(number: number, status: string | null = 'Backlog') {
         {},
       ] as object[],
     },
+    stateChanges: { nodes: [] as object[] },
+    labelEvents: { nodes: [{ createdAt: '2026-12-07T00:00:00Z', label: { name: 'other' } }] },
   };
 }
 
@@ -82,7 +85,7 @@ function standInGh(issues: RawIssue[], answers: Record<string, string> = {}) {
   };
   const writes = () =>
     commands.filter(command =>
-      /^gh (project item-(edit|add)|issue (reopen|comment|close|edit))/.test(command)
+      /^gh (project item-(edit|add|archive)|issue (reopen|comment|close|edit))/.test(command)
     );
   return { gh, commands, writes };
 }
@@ -128,7 +131,12 @@ describe('syncBoard', () => {
 
   test("also syncs the issue's parent and the parent's open sub-issues", async () => {
     const child = { ...rawIssue(5, 'Backlog'), parent: { number: 1 } };
-    child.closedByPullRequestsReferences.nodes.push({ number: 9, state: 'OPEN', isDraft: true });
+    child.closedByPullRequestsReferences.nodes.push({
+      number: 9,
+      state: 'OPEN',
+      isDraft: true,
+      closedAt: null,
+    });
     const parent = rawIssue(1, 'Backlog');
     parent.subIssues.nodes.push({ number: 5, state: 'OPEN' }, { number: 6, state: 'OPEN' });
     const sibling = { ...rawIssue(6, 'Ready'), parent: { number: 1 } };
@@ -167,6 +175,84 @@ describe('syncBoard', () => {
     ]);
   });
 
+  test('closes an issue a person dragged to Not done as not planned', async () => {
+    const { gh, writes } = standInGh([rawIssue(5, 'Not done')]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual(['gh issue close 5 --repo pragmint/dev-waymark --reason not planned']);
+  });
+
+  test("leaves the App's own move to Not done to the rules", async () => {
+    const issue = rawIssue(5, 'Not done');
+    issue.timelineItems.nodes = [
+      {
+        actor: { login: 'dev-waymark-board' },
+        createdAt: '2026-12-07T01:00:00Z',
+        project: { id: projectId },
+      },
+    ];
+    const { gh, writes } = standInGh([issue]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([moveTo('PVTI_5', 'opt_backlog')]);
+  });
+
+  test('revives an issue a person reopened after it was closed as not planned', async () => {
+    const issue = rawIssue(5, 'Not done');
+    issue.timelineItems.nodes = [];
+    issue.stateChanges.nodes = [
+      { __typename: 'ClosedEvent', createdAt: '2026-12-07T01:00:00Z', stateReason: 'NOT_PLANNED' },
+      { __typename: 'ReopenedEvent', createdAt: '2026-12-07T02:00:00Z', actor: { login: 'Dave' } },
+      { __typename: 'ClosedEvent', createdAt: '2026-12-06T01:00:00Z', stateReason: 'COMPLETED' },
+    ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const { gh, writes } = standInGh([issue]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([
+      'gh issue edit 5 --repo pragmint/dev-waymark --add-label revived',
+      'gh issue comment 5 --repo pragmint/dev-waymark --body Revived by @Dave',
+      moveTo('PVTI_5', 'opt_backlog'),
+    ]);
+  });
+
+  test('takes revived off and puts it back to revive an issue a second time', async () => {
+    const issue = { ...rawIssue(5, 'Backlog'), state: 'CLOSED', stateReason: 'NOT_PLANNED' };
+    issue.closedAt = '2026-12-07T00:30:00Z';
+    issue.labels.nodes.push({ name: 'revived' });
+    const { gh, writes } = standInGh([issue]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([
+      'gh issue reopen 5 --repo pragmint/dev-waymark',
+      'gh issue edit 5 --repo pragmint/dev-waymark --remove-label revived',
+      'gh issue edit 5 --repo pragmint/dev-waymark --add-label revived',
+      'gh issue comment 5 --repo pragmint/dev-waymark --body Revived by @IanDCarroll',
+    ]);
+  });
+
+  test('reads when an issue was last revived, and ignores PRs closed before it', async () => {
+    const issue = rawIssue(5, 'Not done');
+    issue.timelineItems.nodes = [];
+    issue.labelEvents.nodes = [
+      { createdAt: '2026-12-07T01:00:00Z', label: { name: 'revived' } },
+      { createdAt: '2026-12-07T03:00:00Z', label: { name: 'revived' } },
+      { createdAt: '2026-12-07T04:00:00Z', label: { name: 'other' } },
+    ];
+    issue.closedByPullRequestsReferences.nodes.push(
+      { number: 7, state: 'CLOSED', isDraft: false, closedAt: '2026-12-07T02:00:00Z' },
+      { number: 8, state: 'MERGED', isDraft: false, closedAt: '2026-12-07T05:00:00Z' }
+    );
+    const { gh, writes } = standInGh([issue]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([moveTo('PVTI_5', 'opt_backlog')]);
+  });
+
   test('syncs the issues a pull request closes', async () => {
     const { gh, writes } = standInGh([rawIssue(5, 'Ready')], {
       'gh pr view 9 --repo pragmint/dev-waymark --json closingIssuesReferences': JSON.stringify({
@@ -189,6 +275,7 @@ describe('syncBoard', () => {
         { id: 'PVTI_pr', content: { type: 'PullRequest', number: 9 } },
         { id: 'PVTI_d', status: 'Ready', content: { type: 'DraftIssue', title: 'An idea' } },
         { id: 'PVTI_e', content: { type: 'DraftIssue', title: 'No Status yet' } },
+        { id: 'PVTI_f', status: 'Not done', content: { type: 'DraftIssue', title: 'Dropped' } },
       ])
     );
 
@@ -198,6 +285,7 @@ describe('syncBoard', () => {
       moveTo('PVTI_5', 'opt_backlog'),
       moveTo('PVTI_d', 'opt_backlog'),
       moveTo('PVTI_e', 'opt_backlog'),
+      'gh project item-archive 3 --owner pragmint --id PVTI_f',
     ]);
   });
 

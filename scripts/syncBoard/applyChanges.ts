@@ -13,6 +13,50 @@ export async function applyChanges(gh: Gh, board: Board, changes: PlannedChange[
 
 async function apply(gh: Gh, board: Board, change: PlannedChange): Promise<void> {
   switch (change.kind) {
+    case 'close':
+      await gh([
+        'issue',
+        'close',
+        String(change.number),
+        '--repo',
+        repo,
+        '--reason',
+        'not planned',
+      ]);
+      return;
+    case 'label':
+      await gh([
+        'issue',
+        'edit',
+        String(change.number),
+        '--repo',
+        repo,
+        '--add-label',
+        change.label,
+      ]);
+      return;
+    case 'unlabel':
+      await gh([
+        'issue',
+        'edit',
+        String(change.number),
+        '--repo',
+        repo,
+        '--remove-label',
+        change.label,
+      ]);
+      return;
+    case 'archive':
+      await gh([
+        'project',
+        'item-archive',
+        String(boardNumber),
+        '--owner',
+        repository.owner,
+        '--id',
+        change.subject.itemId,
+      ]);
+      return;
     case 'reopen':
       await gh(['issue', 'reopen', String(change.number), '--repo', repo]);
       return;

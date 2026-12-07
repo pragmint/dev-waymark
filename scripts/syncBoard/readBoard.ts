@@ -5,8 +5,9 @@ import {
   type Card,
   type DraftCard,
   type IssueSnapshot,
+  type Reopening,
 } from './boardSnapshot';
-import { openSubIssues } from './boardStatus';
+import { openSubIssues, revived } from './boardStatus';
 import type { Gh } from './gh';
 
 export const repository = { owner: 'pragmint', name: 'dev-waymark' };
@@ -139,6 +140,7 @@ const IssueSchema = z.object({
   url: z.string(),
   state: z.enum(['OPEN', 'CLOSED']),
   stateReason: z.string().nullable(),
+  closedAt: z.string().nullable(),
   parent: z.object({ number: z.number() }).nullable(),
   labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }),
   subIssues: z.object({
@@ -150,6 +152,7 @@ const IssueSchema = z.object({
         number: z.number(),
         state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
         isDraft: z.boolean(),
+        closedAt: z.string().nullable(),
       })
     ),
   }),
@@ -171,16 +174,38 @@ const IssueSchema = z.object({
       })
     ),
   }),
+  stateChanges: z.object({
+    nodes: z.array(
+      z.discriminatedUnion('__typename', [
+        z.object({
+          __typename: z.literal('ClosedEvent'),
+          createdAt: z.string(),
+          stateReason: z.string().nullable(),
+        }),
+        z.object({
+          __typename: z.literal('ReopenedEvent'),
+          createdAt: z.string(),
+          actor: z.object({ login: z.string() }).nullable(),
+        }),
+      ])
+    ),
+  }),
+  labelEvents: z.object({
+    nodes: z.array(z.object({ createdAt: z.string(), label: z.object({ name: z.string() }) })),
+  }),
 });
 
 type RawIssue = z.infer<typeof IssueSchema>;
 
 const issueQuery = `query($number:Int!){repository(owner:"${repository.owner}",name:"${repository.name}"){issue(number:$number){
-  number url state stateReason parent{number} labels(first:50){nodes{name}}
+  number url state stateReason closedAt parent{number} labels(first:50){nodes{name}}
   subIssues(first:100){nodes{number state}}
-  closedByPullRequestsReferences(first:50,includeClosedPrs:true){nodes{number state isDraft}}
+  closedByPullRequestsReferences(first:50,includeClosedPrs:true){nodes{number state isDraft closedAt}}
   projectItems(first:20){nodes{id project{id} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}
   timelineItems(last:50,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){nodes{... on ProjectV2ItemStatusChangedEvent{actor{login} createdAt project{id}}}}
+  stateChanges:timelineItems(last:20,itemTypes:[CLOSED_EVENT,REOPENED_EVENT]){nodes{__typename
+    ... on ClosedEvent{createdAt stateReason} ... on ReopenedEvent{createdAt actor{login}}}}
+  labelEvents:timelineItems(last:100,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{createdAt label{name}}}}
 }}}`;
 
 /**
@@ -232,7 +257,28 @@ function snapshotOf(issue: RawIssue, board: Board): IssueSnapshot {
     parent: issue.parent?.number ?? null,
     subIssues: issue.subIssues.nodes,
     pullRequests: issue.closedByPullRequestsReferences.nodes,
+    closedAt: issue.closedAt,
+    lastReopen: lastReopenOf(issue),
+    revivedAt:
+      issue.labelEvents.nodes.filter(event => event.label.name === revived).at(-1)?.createdAt ??
+      null,
     card: cardOf(issue, board),
+  };
+}
+
+/** The issue's last reopening, with the reason it had been closed until then. */
+function lastReopenOf(issue: RawIssue): Reopening | undefined {
+  const events = issue.stateChanges.nodes;
+  const index = events.findLastIndex(event => event.__typename === 'ReopenedEvent');
+  const reopening = events[index];
+  if (reopening?.__typename !== 'ReopenedEvent') {
+    return undefined;
+  }
+  const closing = events.slice(0, index).findLast(event => event.__typename === 'ClosedEvent');
+  return {
+    actor: reopening.actor?.login,
+    at: reopening.createdAt,
+    closedAs: closing?.__typename === 'ClosedEvent' ? closing.stateReason : null,
   };
 }
 
