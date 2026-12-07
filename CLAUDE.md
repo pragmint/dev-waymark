@@ -90,7 +90,7 @@ The repo turns on Matt Pocock's skills (`mattpocock-skills`) at a pinned release
 
 ### Issue tracker
 
-Ungroomed work goes in `backlog.md`; groomed specs and tickets go in GitHub Issues on `pragmint/dev-waymark`. See `docs/agents/issue-tracker.md`.
+All work, from ungroomed ideas (labelled `needs-triage`) to groomed specs and tickets, goes in GitHub Issues on `pragmint/dev-waymark`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
