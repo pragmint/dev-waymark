@@ -10,7 +10,7 @@ export function boardSummary(changes: PlannedChange[], dryRun: boolean): string 
 function describe(change: PlannedChange): string {
   switch (change.kind) {
     case 'close':
-      return `close ${change.url} as not planned`;
+      return `close ${change.url} as ${change.reason}`;
     case 'reopen':
       return `reopen ${change.url}`;
     case 'label':
