@@ -64,7 +64,7 @@ The [dev-waymark board](https://github.com/orgs/pragmint/projects/3) has six Sta
 
 - **An issue to Not done**: the sync closes it as not planned. Use this to drop work.
 - **An issue to In progress**: if it's labelled `ready-for-agent` or `ready-for-human`, it stays there, claiming the work before a PR exists. Otherwise it goes back.
-- **An issue out of Not done**, or **reopening an issue closed as not planned or duplicate**: the sync revives it. It reopens the issue, adds the `revived` label and comments "Revived by @who". Linked PRs closed unmerged before the revival stop counting for rule 8, so the issue doesn't fall straight back to Not done. The revival time is when `revived` was last added; reviving an issue a second time takes the label off and puts it back.
+- **An issue out of Not done**, or **reopening an issue closed as not planned or duplicate**: the sync revives it. It reopens the issue, adds the `revived` label and comments "Revived by @who". Linked PRs closed unmerged before the revival stop counting for rule 8, so the issue doesn't fall straight back to Not done. The revival time is when `revived` was last added; reviving an issue a second time takes the label off and puts it back. A reopen counts only if it came after the sync last set the card, so reopens from before the sync ran, or on an issue whose card it has never set, revive nothing.
 - **A draft card to Not done**: the sync archives it. Use this to throw away an idea that never became an issue.
 - **Any other drag**, of an issue or a draft card: the sync puts the card back where the rules say.
 
@@ -75,6 +75,6 @@ Labels the sync reads or writes:
 - `moves-manually`: the sync leaves the issue alone, whatever happens to it: no Status changes, closes, reopens or revivals. Add it to an odd case the rules get wrong, and move its card by hand.
 - `revived`: the sync adds it when a person revives an issue. Don't add it by hand: the time it was last added is when the issue was revived.
 
-The `Sync the board` workflow runs as the `dev-waymark-board` App on every issue and PR event (and again 30 seconds later), and sweeps the whole board every 5 minutes. Its summary lists each change with who last set the card and when.
+The `sync-board` workflow (`.github/workflows/sync-board.yml`) runs as the `dev-waymark-board` App on every issue and PR event (and again 30 seconds later), and sweeps the whole board every 5 minutes. Its summary lists each change with who last set the card and when. The board's auto-add puts new issues on it; as a backstop, a run adds the issues it is about, and their parents, when they aren't there yet. It never adds anything else: sub-issues it reads only for their Status are left to auto-add sub-issues, and a sweep starts from the cards already on the board.
 
 Run it yourself with `GH_HOST=github.com bun run sync:board all --dry-run` to see what it would change, or without `--dry-run` to apply it with your own `gh` token (which needs the `project` scope). Without `all` it syncs one issue or PR, read from `SUBJECT` (`issue` or `pull-request`) and `NUMBER`.
