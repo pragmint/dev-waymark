@@ -1,0 +1,79 @@
+---
+id: '0007'
+title: Derive each board card's Status from the repo, in one pure planner run as the board App
+status: accepted
+date: 2026-12-07
+scope:
+  - 'scripts/sync-board.ts'
+  - 'scripts/syncBoard/**'
+  - '.github/workflows/sync-board.yml'
+supersedes: []
+superseded_by: null
+enforcement:
+  - mechanism: test
+    path: scripts/syncBoard/planBoard.test.ts
+    gates: [test]
+  - mechanism: test
+    path: scripts/syncBoard/syncBoard.test.ts
+    gates: [test]
+---
+
+# 0007. Derive each board card's Status from the repo, in one pure planner run as the board App
+
+## Decision
+
+A card's Status on the dev-waymark board (https://github.com/orgs/pragmint/projects/3) is derived from the repo by a fixed list of rules, first match wins, and only `bun run sync:board` sets it. Add or change a rule in `planBoard` (`scripts/syncBoard/planBoard.ts`) and the rules it calls in `scripts/syncBoard/boardStatus.ts`, with a test at the planner. All GitHub I/O stays in the thin shell: `readBoard.ts` reads a snapshot through `gh`, `applyChanges.ts` makes the planned changes, `syncBoard.ts` wires them, and `boardSummary.ts` reports them.
+
+**Canonical example:** `scripts/syncBoard/planBoard.ts:23`
+
+```ts
+/** Works out every change that brings the board in line with the repo. Pure: snapshot in, changes out. */
+export function planBoard(snapshot: Snapshot): PlannedChange[] {
+```
+
+The rules, first match wins:
+
+1. `moves-manually` → left alone.
+2. Closed as not planned or duplicate → Not done.
+3. Closed otherwise → Done.
+4. Open and dragged by a person to Not done → closed as not planned.
+5. Open ready-for-review PR → In review.
+6. Open draft PR → In progress.
+7. Open sub-issues → the least advanced of their Statuses.
+8. A linked PR closed unmerged, ignoring PRs closed before a revival → Not done.
+9. `ready-for-*` label and dragged by a person to In progress → In progress.
+10. `ready-for-*` label → Ready.
+11. Anything else, draft cards included → Backlog.
+
+A closed issue with open sub-issues is reopened first, with a comment naming them (the JTSC sub-issue revival), and then takes its Status from rules 5 onward. `needs-triage` and `needs-info` have no say.
+
+The sync runs as the `dev-waymark-board` GitHub App, through `.github/workflows/sync-board.yml`: on issue and PR events with a rerun 30 seconds later, every 5 minutes, and on `workflow_dispatch`. Because every write the sync makes is the App's, a card's last Status change by anyone else is a person's drag, read from the issue's `ProjectV2ItemStatusChangedEvent` timeline. The board's built-in Status workflows are off.
+
+## Context
+
+GitHub Projects' built-in workflows move a card only on the event they watch, so cards drift: nothing derives Status from linked PRs, sub-issues or labels, and nothing sweeps the board back into line when an event is missed. No app we looked at does either. The JTSC repo (joshuatreeshakespeare/website) already had a sync that derives Status from the repo; this is a port of it, extended with label-based Ready and Backlog, drags, revival, draft cards and the `moves-manually` opt-out. Spec: https://github.com/pragmint/dev-waymark/issues/63.
+
+Keeping every rule in one pure planner means each rule, drag and revival case is a test that feeds a snapshot in and asserts on the planned changes, without calling GitHub. A dry run prints the same plan the live run applies.
+
+## Alternatives (rejected for new code)
+
+| Approach                                       | Sites today | Why not                                                                    |
+| ---------------------------------------------- | ----------- | -------------------------------------------------------------------------- |
+| Built-in Projects workflows                    | 0 (off)     | Move a card only on the event they watch, so the board drifts              |
+| A third-party board app                        | 0           | None derives Status from linked PRs or sweeps drift                        |
+| Rules spread across the shell's read and write | 0           | Can't be tested without GitHub, and the dry run could differ from the run  |
+| A personal access token                        | 0           | Writes tied to one person, and a person's drag can't be told from the sync |
+
+## Exceptions
+
+None.
+
+## Enforcement
+
+`scripts/syncBoard/planBoard.test.ts` covers each rule at the planner; `scripts/syncBoard/syncBoard.test.ts` covers the shell with a stand-in `gh` that records commands; `boardSummary.test.ts` and `gh.test.ts` cover the rest. Run them with `bun test ./scripts`. `bun test` picks them up once `bunfig.toml`'s test root covers `scripts/`.
+
+The workflow fails with an error linking https://github.com/pragmint/dev-waymark/issues/69 when the `BOARD_APP_CLIENT_ID` variable or the `BOARD_APP_PRIVATE_KEY` secret is missing.
+
+## Migration
+
+None: the board is new. Rule 4, rule 9, drags of draft cards and revival by drag (with rule 8's "ignoring PRs closed before a revival") land with https://github.com/pragmint/dev-waymark/issues/68.
