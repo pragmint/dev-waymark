@@ -4,9 +4,12 @@ name: sync-board
 # from the repo, and corrects whatever differs. See docs/decisions/0007-derive-board-status-from-the-repo.md.
 # Projects send no events to Actions, so a run checks again 30 seconds after an event, and a sweep
 # checks every card every 5 minutes. The job holds the board App's key, so it runs only the base
-# branch's code, and skips pull requests from forks, which get no secrets.
+# branch's code: pull request events come through pull_request_target, which takes this workflow
+# file from the base branch, where pull_request would take it from the PR's branch and let any
+# same-repo branch rewrite the steps that hold the key. The checkout below is the base commit too,
+# and pull requests from forks are skipped.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, ready_for_review, converted_to_draft, edited, closed]
   issues:
     types: [opened, edited, closed, reopened, labeled, unlabeled]
@@ -21,12 +24,12 @@ concurrency:
 
 jobs:
   sync-board:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
-      SUBJECT: ${{ github.event_name == 'pull_request' && 'pull-request' || github.event_name == 'issues' && 'issue' || 'all' }}
+      SUBJECT: ${{ github.event_name == 'pull_request_target' && 'pull-request' || github.event_name == 'issues' && 'issue' || 'all' }}
       NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
     steps:
       - name: Check out the base branch
