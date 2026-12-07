@@ -1,13 +1,13 @@
-# Issue tracker: GitHub, after a backlog in the repo
+# Issue tracker: GitHub Issues
 
-Work moves through two places:
+All work lives in GitHub Issues on `pragmint/dev-waymark`, from the first rough idea to the groomed spec and its tickets.
 
-1. **Planning happens in the repo.** Ungroomed ideas live in `backlog.md` at the repo root, and planning docs such as `AUDIT.md` sit beside it. People groom them together through diffs and PRs, because they change a lot before they settle. Add an item to `backlog.md` only when someone says to, for example at the end of a grilling session.
-2. **Specs and tickets live in GitHub Issues** on `pragmint/dev-waymark`. An item becomes an issue once it's groomed and ready for `/to-spec`. When it does, replace its `backlog.md` entry with a link to the issue.
+- **Ungroomed ideas** are issues labelled `needs-triage`. File one only when someone says to, for example at the end of a grilling session. Groom it in the issue's body and comments until it's ready for `/to-spec`.
+- **Specs and tickets** are issues too, labelled as in `docs/agents/triage-labels.md`.
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue. `/to-spec` and `/to-tickets` always publish here, never to `backlog.md`.
+Create a GitHub issue. `/to-spec` and `/to-tickets` always publish here.
 
 ## When a skill says "fetch the relevant ticket"
 
