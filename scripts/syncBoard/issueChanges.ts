@@ -58,16 +58,20 @@ function droppedByDrag(issue: IssueSnapshot): boolean {
 
 /**
  * The person reviving an issue: reopening it after it was closed as not planned or duplicate, or
- * dragging it out of Not done after whatever put it there.
+ * dragging it out of Not done after whatever put it there. A reopen counts only once the sync has
+ * set the card and only if it came after that, so reopens from before the sync never revive.
  */
 function reviverOf(issue: IssueSnapshot): string | undefined {
   const reopening = issue.lastReopen;
+  const lastSyncAt = issue.card?.lastSyncAt;
   if (
     issue.state === 'OPEN' &&
     reopening !== undefined &&
     byPerson(reopening.actor) &&
     closedAsNotDone({ stateReason: reopening.closedAs }) &&
-    after(reopening.at, issue.revivedAt)
+    after(reopening.at, issue.revivedAt) &&
+    lastSyncAt !== undefined &&
+    after(reopening.at, lastSyncAt)
   ) {
     return reopening.actor;
   }

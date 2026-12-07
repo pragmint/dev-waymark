@@ -20,6 +20,8 @@ export type Card = {
   itemId: string;
   status: BoardStatus | undefined;
   lastChange: StatusChange | undefined;
+  /** When the sync's App last set the Status, or undefined if it never has. */
+  lastSyncAt: string | undefined;
 };
 
 export type LinkedPullRequest = {

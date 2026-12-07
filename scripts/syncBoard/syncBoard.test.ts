@@ -199,9 +199,37 @@ describe('syncBoard', () => {
     expect(writes()).toEqual([moveTo('PVTI_5', 'opt_backlog')]);
   });
 
-  test('revives an issue a person reopened after it was closed as not planned', async () => {
+  test("doesn't revive an issue reopened before the App last set its card", async () => {
     const issue = rawIssue(5, 'Not done');
-    issue.timelineItems.nodes = [];
+    issue.timelineItems.nodes = [
+      {
+        actor: { login: 'dev-waymark-board' },
+        createdAt: '2026-12-07T03:00:00Z',
+        project: { id: projectId },
+      },
+    ];
+    issue.stateChanges.nodes = [
+      { __typename: 'ClosedEvent', createdAt: '2026-12-07T01:00:00Z', stateReason: 'NOT_PLANNED' },
+      { __typename: 'ReopenedEvent', createdAt: '2026-12-07T02:00:00Z', actor: { login: 'Dave' } },
+    ];
+    const { gh, writes } = standInGh([issue]);
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([moveTo('PVTI_5', 'opt_backlog')]);
+  });
+
+  test('revives an issue a person reopened after the App last set its card', async () => {
+    const issue = rawIssue(5, 'Not done');
+    issue.timelineItems.nodes = [
+      {
+        actor: { login: 'dev-waymark-board[bot]' },
+        createdAt: '2026-12-07T00:00:00Z',
+        project: { id: projectId },
+      },
+      // A change by someone GitHub can't name is no write by the App.
+      { actor: null, createdAt: '2026-12-07T03:00:00Z', project: { id: projectId } },
+    ];
     issue.stateChanges.nodes = [
       { __typename: 'ClosedEvent', createdAt: '2026-12-07T01:00:00Z', stateReason: 'NOT_PLANNED' },
       { __typename: 'ReopenedEvent', createdAt: '2026-12-07T02:00:00Z', actor: { login: 'Dave' } },

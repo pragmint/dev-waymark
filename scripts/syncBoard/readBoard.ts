@@ -7,7 +7,7 @@ import {
   type IssueSnapshot,
   type Reopening,
 } from './boardSnapshot';
-import { openSubIssues, revived } from './boardStatus';
+import { byPerson, openSubIssues, revived } from './boardStatus';
 import type { Gh } from './gh';
 
 export const repository = { owner: 'pragmint', name: 'dev-waymark' };
@@ -105,7 +105,12 @@ export async function readBoardItems(gh: Gh): Promise<{ issues: number[]; drafts
         ? [
             {
               title: item.content.title ?? '',
-              card: { itemId: item.id, status: asStatus(item.status), lastChange: undefined },
+              card: {
+                itemId: item.id,
+                status: asStatus(item.status),
+                lastChange: undefined,
+                lastSyncAt: undefined,
+              },
             },
           ]
         : []
@@ -287,14 +292,18 @@ function cardOf(issue: RawIssue, board: Board): Card | undefined {
   if (item === undefined) {
     return undefined;
   }
-  const lastChange = issue.timelineItems.nodes
-    .flatMap(event =>
-      event.project?.id === board.id && event.createdAt !== undefined
-        ? [{ actor: event.actor?.login, at: event.createdAt }]
-        : []
-    )
-    .at(-1);
-  return { itemId: item.id, status: asStatus(item.fieldValueByName?.name), lastChange };
+  const changes = issue.timelineItems.nodes.flatMap(event =>
+    event.project?.id === board.id && event.createdAt !== undefined
+      ? [{ actor: event.actor?.login, at: event.createdAt }]
+      : []
+  );
+  return {
+    itemId: item.id,
+    status: asStatus(item.fieldValueByName?.name),
+    lastChange: changes.at(-1),
+    lastSyncAt: changes.findLast(change => change.actor !== undefined && !byPerson(change.actor))
+      ?.at,
+  };
 }
 
 function asStatus(name: string | undefined): BoardStatus | undefined {

@@ -7,11 +7,12 @@ const url = (number: number) => `https://github.com/pragmint/dev-waymark/issues/
 /** The sync's own last move, which is never a drag. */
 const lastChange = { actor: 'dev-waymark-board', at: '2026-12-07T01:37:27Z' };
 
-/** A person's drag of a card to a Status, at a time. */
+/** A person's drag of a card to a Status, at a time, after the sync last set it. */
 const dragged = (number: number, status: BoardStatus | undefined, at = '2026-12-07T03:00:00Z') => ({
   itemId: `PVTI_${number}`,
   status,
   lastChange: { actor: 'IanDCarroll', at },
+  lastSyncAt: lastChange.at,
 });
 
 function issue(number: number, overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
@@ -27,16 +28,14 @@ function issue(number: number, overrides: Partial<IssueSnapshot> = {}): IssueSna
     closedAt: null,
     lastReopen: undefined,
     revivedAt: null,
-    card: { itemId: `PVTI_${number}`, status: 'Backlog', lastChange },
+    card: onCard(number, 'Backlog'),
     ...overrides,
   };
 }
 
-const onCard = (number: number, status: BoardStatus | undefined) => ({
-  itemId: `PVTI_${number}`,
-  status,
-  lastChange,
-});
+function onCard(number: number, status: BoardStatus | undefined) {
+  return { itemId: `PVTI_${number}`, status, lastChange, lastSyncAt: lastChange.at };
+}
 
 const openReview = { number: 9, state: 'OPEN' as const, isDraft: false, closedAt: null };
 const closedEarlier = {
@@ -539,6 +538,35 @@ describe('planBoard', () => {
         ]);
       }
     );
+
+    test("doesn't revive an issue reopened before the sync last set its card", () => {
+      expect(
+        planBoard(
+          snapshot([
+            issue(1, {
+              lastReopen: reopened('IanDCarroll', 'NOT_PLANNED'),
+              card: {
+                itemId: 'PVTI_1',
+                status: 'Backlog',
+                lastChange: { actor: 'dev-waymark-board', at: '2026-12-07T04:00:00Z' },
+                lastSyncAt: '2026-12-07T04:00:00Z',
+              },
+            }),
+          ])
+        )
+      ).toEqual([]);
+    });
+
+    test.each([
+      ['a card the sync has never set', { ...dragged(1, 'Backlog'), lastSyncAt: undefined }],
+      ['no card on the board', undefined],
+    ])("doesn't revive a reopened issue with %s", (_, card) => {
+      expect(
+        planBoard(
+          snapshot([issue(1, { lastReopen: reopened('IanDCarroll', 'NOT_PLANNED'), card })])
+        ).filter(change => change.kind !== 'setStatus')
+      ).toEqual([]);
+    });
 
     test("doesn't close an issue reopened since a person dragged it to Not done", () => {
       expect(
