@@ -8,7 +8,7 @@ scope:
 supersedes: [] # ids this replaces
 superseded_by: null
 enforcement: # deterministic gates only. Empty means unenforced.
-  - mechanism: none # formatter | tsc | eslint-config | eslint-rule | fitness-script | test
+  - mechanism: none # formatter | tsc | eslint-config | eslint-rule | fitness-script | test | claude-hook
     path: null # e.g. eslint-rules/no-raw-date-parse.js
     gates: [] # e.g. [check, check:commit, ci]
 ---
@@ -48,4 +48,6 @@ and the test that proves the rule fails on the wrong approach.>
 
 ## Migration
 
-<Existing violations are fixed before enforcement is turned on. List the sites to migrate.>
+<The sites that violated the decision when enforcement was turned on, and how each was fixed. If
+there were too many for one commit, name the baseline that holds them and the ratchet step reached
+(decision 0002).>

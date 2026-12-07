@@ -88,7 +88,7 @@ When reporting findings, structure your response as:
 
 ## Project Memory
 
-The project maintains a shared memory index at `memory/MEMORY.md`. Read it at the start of each session for relevant architectural context before auditing or standardizing code.
+This agent keeps its memory in `.claude/agent-memory/code-standardizer/`, indexed by its `MEMORY.md`. Read it at the start of each session for relevant architectural context before auditing or standardizing code.
 
 **Contribute only when you've uncovered a design decision that is non-obvious from the code and that a future contributor would plausibly get wrong without the note.** The bar is high: routine observations (this folder uses camelCase, that utility was relocated) do not qualify.
 
@@ -97,4 +97,4 @@ Examples that warrant a memory entry:
 - A deliberate structural exception confirmed by the developer — something that looks like a violation but is intentional (e.g., "X intentionally breaks the sibling pattern because Y")
 - A locality or naming constraint that stems from a non-obvious architectural reason, not just convention
 
-When the bar is met: add a detail file to `memory/` using the same frontmatter format as existing entries (`name`, `description`, `type`), then add a one-line pointer to `memory/MEMORY.md`.
+When the bar is met: add a detail file to `.claude/agent-memory/code-standardizer/` using the same frontmatter format as existing entries (`name`, `description`, `type`), then add a one-line pointer to its `MEMORY.md`.

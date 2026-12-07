@@ -1,0 +1,87 @@
+name: sync-board
+
+# Works out each card's Status on the dev-waymark board (https://github.com/orgs/pragmint/projects/3)
+# from the repo, and corrects whatever differs. See docs/decisions/0007-derive-board-status-from-the-repo.md.
+# Projects send no events to Actions, so a run checks again 30 seconds after an event, and a sweep
+# checks every card every 5 minutes. The job holds the board App's key, so it runs only the base
+# branch's code: pull request events come through pull_request_target, which takes this workflow
+# file from the base branch, where pull_request would take it from the PR's branch and let any
+# same-repo branch rewrite the steps that hold the key. The checkout below is the base branch's tip
+# too (github.sha), not the PR's base.sha: that is the base commit when the PR's branch last
+# changed, which on an older PR can predate this sync. Pull requests from forks are skipped.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, converted_to_draft, edited, closed]
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled]
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time across the whole board. Runs for different issues still share cards (a parent,
+# a linked PR's issues), and two at once both saw the same parent needing revival and commented
+# twice. GitHub keeps only the newest waiting run, so an event run can be dropped; the sweep within
+# 5 minutes covers what it would have done.
+concurrency:
+  group: sync-board
+  cancel-in-progress: false
+
+jobs:
+  sync-board:
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SUBJECT: ${{ github.event_name == 'pull_request_target' && 'pull-request' || github.event_name == 'issues' && 'issue' || 'all' }}
+      NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+    steps:
+      - name: Check out the base branch
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          git init --quiet
+          git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$COMMIT"
+          git checkout --quiet --detach FETCH_HEAD
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # Reads engines.bun from package.json, like ci.yml, so there's one pin.
+          bun-version-file: package.json
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Check the board App is set up
+        env:
+          CLIENT_ID: ${{ vars.BOARD_APP_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+        run: |
+          missing=""
+          [ -z "$CLIENT_ID" ] && missing="the BOARD_APP_CLIENT_ID variable"
+          [ -z "$PRIVATE_KEY" ] && missing="${missing:+$missing and }the BOARD_APP_PRIVATE_KEY secret"
+          if [ -n "$missing" ]; then
+            echo "::error::The board App isn't set up (missing $missing), so no card can move. Setting it up is https://github.com/pragmint/dev-waymark/issues/69"
+            exit 1
+          fi
+      - name: Mint a token for the board
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOARD_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+          owner: pragmint
+          repositories: dev-waymark
+          permission-organization-projects: write
+          permission-issues: write
+          permission-pull-requests: read
+      - name: Correct the cards
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bun run --silent sync:board
+      - name: Correct them again after any built-in rule has run
+        if: env.SUBJECT != 'all'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          sleep 30
+          bun run --silent sync:board

@@ -7,7 +7,7 @@
 - **`bun fix`** — Auto-fix formatting and lint issues
 - **`bun b`** — Build frontend assets (JS + CSS to `public/`)
 - **`bun b:prod`** — Production build (bundles server + assets to `dist/`)
-- **`bun test`** — Run unit tests (Bun test runner, searches `./src`)
+- **`bun test`** — Run unit tests (Bun test runner: `src/`, `eslint-rules/` and `scripts/`; not the Playwright specs in `test/`)
 - **`bun test:e2e`** — Run Playwright E2E tests (starts its own servers; no `bun dev` needed)
 - **`bun check:pipeline`** — Pipeline tests (`uv run pytest`, container `bun test`) for staged `pipeline/` changes
 
@@ -25,7 +25,7 @@ Parquet snapshot → DuckDB source adapter → Repository (entityRepository) →
 
 ### Layer responsibilities
 
-- **`index.tsx`** — Entry point. Route definitions, middleware, error handler. Imperative shell — all I/O wiring here.
+- **`index.tsx`** — Entry point. Route definitions and static file serving. Imperative shell — all I/O wiring here.
 - **`src/db/`** — The read-only DuckDB source adapter (`source/`), the entity and lineage repositories, and the app-state store (`appState/`, SQLite or Postgres, with migrations). All database access goes through here.
 - **`src/handlers/`** — Thin route handlers: query the repository, call domain functions, render a Page component. No business logic.
 - **`src/domain/`** — Pure business logic: entity queries and date parsing.
@@ -57,10 +57,23 @@ Two stores, kept apart:
 
 Tests build sources with `createTestSource()` (`src/db/source/testSource.ts`); e2e reads the committed `fixtures/e2e/bucket/`.
 
-## Hooks
+## Gates
 
-- **Post-edit**: `bun check` runs after every Edit/Write. Edits are blocked on lint, format, or type errors. Run `bun fix` to auto-resolve.
-- **Pre-commit**: `bun check:commit` and `bun check:pipeline` run before every commit (install with `bun install-hooks`). If blocked, diagnose by running the failing script directly — never use git commands to work around this.
+Checks don't run after each edit. They run at two gates:
+
+- **Stop**: when you finish a turn with changed `.ts`/`.tsx` files, the Stop hook runs `bun check`, `bun test` (plus `bun test:e2e` if `src/frontend/` changed), an 85% line-coverage check, and two agent reviews (`bun-tester` for tests of changed logic, `code-standardizer` for conventions). Any failure blocks the stop until it's fixed. A `.no-hooks` file at the repo root skips them, for planning sessions only.
+- **Pre-commit**: `bun check:commit` and `bun check:pipeline` run before every commit, once installed with `bun install-hooks`. If blocked, diagnose by running the failing script directly. Never use git commands to work around it.
+
+Run `bun check` and `bun test` yourself as you go rather than waiting for the Stop gate. `bun fix` resolves formatting and auto-fixable lint only.
+
+## When a check fails
+
+A check exists to steer you to the design a decision in `docs/decisions/` asks for. When one fails:
+
+1. Read its message. It names the right fix and the decision behind it; read that decision.
+2. Fix the design the message points to.
+3. Never silence or dodge the check: no `eslint-disable` comments, `@ts-ignore` or `@ts-expect-error`, no `as any` or `as unknown as` casts, no edits to `eslint.config.js`, `tsconfig*.json` or the check itself, no new exception and no new baseline entry.
+4. If the rule looks wrong for this case, stop and ask the user. Explain the case and what the rule would have you do. Changing a check or adding an exception is their call: an edit to a check, its config or a baseline prompts them first (decision 0002).
 
 ## Decisions
 
@@ -69,7 +82,7 @@ Each recurring task has one way to do it, recorded in `docs/decisions/NNNN-*.md`
 ## Code style
 
 - Prettier: single quotes, trailing commas (es5), 100 char width
-- ESLint: `no-explicit-any` is an error; unused vars must be prefixed with `_`
+- ESLint: `any`, `as any`, `as unknown as` and inline escape comments are errors (decision 0002); unused vars must be prefixed with `_`
 - Zod 4 for all runtime schema validation
 - No `interface` declarations in `src/schemas/` — use `export type Foo = z.infer<typeof FooSchema>`. See [Zod Schema Conventions](docs/agents/zod-schema-conventions.md) for the passthrough/transform exception.
 - All `import` statements must appear at the top of `.ts`/`.tsx` files before any executable code.

@@ -3,6 +3,7 @@ import { test, expect } from './strictTest';
 import { decodeTreeHex } from '../src/domain/filterTreeCodec';
 import { isGroup, isLeaf } from '../src/schemas/filterTree';
 import type { FilterNode } from '../src/schemas/filterTree';
+import './pageGlobals';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -1160,12 +1161,8 @@ test.describe('field trend smoothing slot', () => {
       // last point to reach its final one before clicking it.
       const lastPoint = () =>
         canvas.evaluate(el => {
-          type XY = { x: number; y: number };
-          type Point = XY & { getProps(props: string[], final: boolean): XY };
-          type ChartGlobal = {
-            getChart(c: Element): { getDatasetMeta(i: number): { data: Point[] } };
-          };
-          const chart = (window as unknown as { Chart: ChartGlobal }).Chart.getChart(el);
+          const chart = window.Chart.getChart(el);
+          if (!chart) throw new Error('no chart on the canvas');
           const points = chart.getDatasetMeta(0).data;
           const point = points[points.length - 1];
           const final = point.getProps(['x', 'y'], true);
@@ -1317,16 +1314,9 @@ test.describe('bar chart y-axis baseline', () => {
     // not gap-fill zero buckets, so the smallest count is >= 1 — the axis would
     // start at 1 (hiding count=1 bars) unless beginAtZero forces a 0 baseline.
     const yScale = await page.evaluate(async sel => {
-      const w = window as unknown as {
-        Chart: {
-          getChart(
-            c: HTMLCanvasElement
-          ): { config: { type: string }; scales: { y: { min: number; max: number } } } | undefined;
-        };
-      };
       const canvas = document.querySelector(sel) as HTMLCanvasElement | null;
       if (!canvas) return null;
-      const chart = w.Chart.getChart(canvas);
+      const chart = window.Chart.getChart(canvas);
       if (!chart) return null;
       return { type: chart.config.type, min: chart.scales.y.min, max: chart.scales.y.max };
     }, canvasSel);
@@ -1706,10 +1696,7 @@ test.describe('drag-and-drop reorder', () => {
             clientY,
           })
         );
-        const w = window as unknown as { __dt: DataTransfer; __clientX: number; __clientY: number };
-        w.__dt = dt;
-        w.__clientX = clientX;
-        w.__clientY = clientY;
+        window.__dt = dt;
       },
       { srcId: v1, tgtId: v3 }
     );
@@ -1724,12 +1711,11 @@ test.describe('drag-and-drop reorder', () => {
       );
       if (!tgt) throw new Error('missing target');
       const rect = tgt.getBoundingClientRect();
-      const w = window as unknown as { __dt: DataTransfer };
       tgt.dispatchEvent(
         new DragEvent('dragover', {
           bubbles: true,
           cancelable: true,
-          dataTransfer: w.__dt,
+          dataTransfer: window.__dt,
           clientX: rect.left + rect.width * 0.25,
           clientY: rect.top + rect.height / 2,
         })
@@ -1752,14 +1738,13 @@ test.describe('drag-and-drop reorder', () => {
       );
       if (!tgt) throw new Error('missing target');
       const rect = tgt.getBoundingClientRect();
-      const w = window as unknown as { __dt: DataTransfer };
       const clientX = rect.left + rect.width * 0.75;
       const clientY = rect.top + rect.height / 2;
       tgt.dispatchEvent(
         new DragEvent('drop', {
           bubbles: true,
           cancelable: true,
-          dataTransfer: w.__dt,
+          dataTransfer: window.__dt,
           clientX,
           clientY,
         })
