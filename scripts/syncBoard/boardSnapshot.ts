@@ -47,6 +47,11 @@ export type IssueSnapshot = {
   lastReopen: Reopening | undefined;
   /** When the `revived` label was last added. Linked PRs closed before then don't count. */
   revivedAt: string | null;
+  /**
+   * Whether the run read the issue only because another's Status depends on it: an open sub-issue,
+   * not an issue the run is about or one's parent. The sync doesn't add such an issue to the board.
+   */
+  readForFamily: boolean;
   /** The issue's card on this board, or undefined when it isn't on the board yet. */
   card: Card | undefined;
 };

@@ -161,6 +161,24 @@ describe('syncBoard', () => {
     ]);
   });
 
+  test("adds the event's issue's parent to the board, but not the parent's other sub-issues", async () => {
+    const child = { ...rawIssue(5, 'Backlog'), parent: { number: 1 } };
+    const parent = rawIssue(1, null);
+    parent.subIssues.nodes.push({ number: 5, state: 'OPEN' }, { number: 6, state: 'OPEN' });
+    const sibling = { ...rawIssue(6, null), parent: { number: 1 } };
+    sibling.labels.nodes.push({ name: 'ready-for-agent' });
+    const { gh, writes } = standInGh([child, parent, sibling], {
+      'gh project item-add': 'PVTI_new\n',
+    });
+
+    await syncBoard(gh, { kind: 'issue', number: 5 }, false);
+
+    expect(writes()).toEqual([
+      `gh project item-add 3 --owner pragmint --url ${url(1)} --format json --jq .id`,
+      moveTo('PVTI_new', 'opt_backlog'),
+    ]);
+  });
+
   test('reopens a closed parent with an open sub-issue and comments why', async () => {
     const parent = { ...rawIssue(1, 'Done'), state: 'CLOSED', stateReason: 'COMPLETED' };
     parent.subIssues.nodes.push({ number: 5, state: 'OPEN' });
@@ -320,17 +338,17 @@ describe('syncBoard', () => {
   test('writes nothing in a dry run, but still reports what it would change', async () => {
     const parent = { ...rawIssue(1, 'Done'), state: 'CLOSED', stateReason: 'COMPLETED' };
     parent.subIssues.nodes.push({ number: 5, state: 'OPEN' });
-    const { gh, writes } = standInGh([parent, rawIssue(5, null)]);
+    const { gh, writes } = standInGh([parent, { ...rawIssue(5, null), parent: { number: 1 } }]);
 
-    const summary = await syncBoard(gh, { kind: 'issue', number: 1 }, true);
+    const summary = await syncBoard(gh, { kind: 'issue', number: 5 }, true);
 
     expect(writes()).toEqual([]);
     expect(summary.split('\n')).toEqual([
       '### Sync the board: 4 change(s) (dry run)',
+      `- Would move ${url(5)}: not on the board → Backlog`,
       `- Would reopen ${url(1)}`,
       `- Would comment on ${url(1)}: Revived because these sub-issues are still open: #5.`,
       `- Would move ${url(1)}: Done → Backlog, last set by IanDCarroll at 2026-12-07T01:00:00Z`,
-      `- Would move ${url(5)}: not on the board → Backlog`,
     ]);
   });
 

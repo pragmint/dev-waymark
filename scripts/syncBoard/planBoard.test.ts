@@ -28,6 +28,7 @@ function issue(number: number, overrides: Partial<IssueSnapshot> = {}): IssueSna
     closedAt: null,
     lastReopen: undefined,
     revivedAt: null,
+    readForFamily: false,
     card: onCard(number, 'Backlog'),
     ...overrides,
   };
@@ -238,6 +239,20 @@ describe('planBoard', () => {
         }),
       ])
     ).toEqual([]);
+  });
+
+  test("doesn't add a sub-issue read only for its Status to the board, but follows it", () => {
+    expect(
+      statusesOf([
+        issue(1, { card: undefined, subIssues: [{ number: 2, state: 'OPEN' }] }),
+        issue(2, {
+          parent: 1,
+          labels: ['ready-for-agent'],
+          card: undefined,
+          readForFamily: true,
+        }),
+      ])
+    ).toEqual(['#1 Ready']);
   });
 
   test('leaves an issue labelled moves-manually alone', () => {

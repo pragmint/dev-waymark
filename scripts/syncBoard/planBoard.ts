@@ -49,11 +49,15 @@ export function planBoard(snapshot: Snapshot): PlannedChange[] {
   return [
     ...snapshot.issues.flatMap(issue => [
       ...(changed.get(issue.number)?.changes ?? []),
-      ...setStatus(
-        { number: issue.number, url: issue.url, itemId: issue.card?.itemId },
-        issue.card,
-        statusOf(issue.number)
-      ),
+      // Only the issues a run is about, and their parents, are added to the board, so a run never
+      // drags in a whole family of sub-issues; auto-add sub-issues covers those.
+      ...(issue.card === undefined && issue.readForFamily
+        ? []
+        : setStatus(
+            { number: issue.number, url: issue.url, itemId: issue.card?.itemId },
+            issue.card,
+            statusOf(issue.number)
+          )),
     ]),
     ...snapshot.drafts.flatMap(draft => {
       const subject = { draft: draft.title, itemId: draft.card.itemId };

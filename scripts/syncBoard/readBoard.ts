@@ -206,24 +206,33 @@ const issueQuery = `query($number:Int!){repository(owner:"${repository.owner}",n
 }}}`;
 
 /**
- * Reads the given issues and the family the rules need: each one's parent, up to the top, and its
- * open sub-issues, down to the bottom.
+ * Reads the given issues and the family the rules need: each one's parent, up to the top, then the
+ * open sub-issues of all of those, down to the bottom. The sub-issues are marked as read for their
+ * family, so the sync doesn't add them to the board.
  */
 export async function readIssues(
   gh: Gh,
   board: Board,
   numbers: number[]
 ): Promise<IssueSnapshot[]> {
-  const queue = [...numbers];
   const read = new Map<number, IssueSnapshot>();
-  for (let number = queue.shift(); number !== undefined; number = queue.shift()) {
-    if (read.has(number)) {
-      continue;
+  const readFrom = async (
+    start: number[],
+    readForFamily: boolean,
+    next: (issue: IssueSnapshot) => number[]
+  ) => {
+    const queue = [...start];
+    for (let number = queue.shift(); number !== undefined; number = queue.shift()) {
+      if (read.has(number)) {
+        continue;
+      }
+      const issue = { ...snapshotOf(await readIssue(gh, number), board), readForFamily };
+      read.set(number, issue);
+      queue.push(...next(issue));
     }
-    const issue = snapshotOf(await readIssue(gh, number), board);
-    read.set(number, issue);
-    queue.push(...openSubIssues(issue), ...(issue.parent === null ? [] : [issue.parent]));
-  }
+  };
+  await readFrom(numbers, false, issue => (issue.parent === null ? [] : [issue.parent]));
+  await readFrom([...read.values()].flatMap(openSubIssues), true, openSubIssues);
   return [...read.values()];
 }
 
@@ -244,7 +253,7 @@ async function readIssue(gh: Gh, number: number): Promise<RawIssue> {
   );
 }
 
-function snapshotOf(issue: RawIssue, board: Board): IssueSnapshot {
+function snapshotOf(issue: RawIssue, board: Board): Omit<IssueSnapshot, 'readForFamily'> {
   return {
     number: issue.number,
     url: issue.url,
