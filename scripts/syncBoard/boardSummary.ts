@@ -1,0 +1,33 @@
+import type { PlannedChange, Subject } from './planBoard';
+
+/** The run's report: one line per change, with who last set the card and when. */
+export function boardSummary(changes: PlannedChange[], dryRun: boolean): string {
+  const verb = dryRun ? 'Would' : 'Did';
+  const heading = `### Sync the board: ${changes.length} change(s)${dryRun ? ' (dry run)' : ''}`;
+  return [heading, ...changes.map(change => `- ${verb} ${describe(change)}`)].join('\n');
+}
+
+function describe(change: PlannedChange): string {
+  switch (change.kind) {
+    case 'reopen':
+      return `reopen ${change.url}`;
+    case 'comment':
+      return `comment on ${change.url}: ${change.body}`;
+    case 'setStatus': {
+      const from = change.from ?? 'not on the board';
+      return `move ${nameOf(change.subject)}: ${from} → ${change.to}${lastSet(change)}`;
+    }
+  }
+}
+
+function nameOf(subject: Subject): string {
+  return 'draft' in subject ? `draft "${subject.draft}"` : subject.url;
+}
+
+function lastSet(change: Extract<PlannedChange, { kind: 'setStatus' }>): string {
+  if (change.lastChange === undefined) {
+    return '';
+  }
+  const who = change.lastChange.actor ?? 'someone unknown';
+  return `, last set by ${who} at ${change.lastChange.at}`;
+}
