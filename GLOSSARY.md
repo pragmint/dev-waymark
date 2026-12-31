@@ -16,6 +16,14 @@ _Avoid_: source (on its own)
 The code that fetches records from one source system.
 _Avoid_: source, source module
 
+**Standard connector**:
+A connector that ships with dev-waymark and comes with the pin.
+_Avoid_: default source, template connector, built-in connector
+
+**Custom connector**:
+A connector kept in a client repo. It adds a source system, or extends or replaces a standard connector.
+_Avoid_: client source, plugin
+
 **Snapshot**:
 One build of a client's tables, never changed once written. Waymark reads the published one.
 _Avoid_: source, dataset
