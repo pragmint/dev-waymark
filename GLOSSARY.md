@@ -2,6 +2,28 @@
 
 Waymark browses and charts engineering entities from a pipeline snapshot. This glossary fixes the words used about the product and about how the repo is kept consistent.
 
+## Setting up a client
+
+**Client repo**:
+The repo that holds one client's config, custom jobs and custom connectors. The client's organisation owns it, and it's never a fork of dev-waymark.
+_Avoid_: client bundle, client app, template (the starting copy a client repo is made from)
+
+**Source system**:
+An outside tool whose records a client's pipeline reads, such as GitHub or Jira.
+_Avoid_: source (on its own)
+
+**Connector**:
+The code that fetches records from one source system.
+_Avoid_: source, source module
+
+**Snapshot**:
+One build of a client's tables, never changed once written. Waymark reads the published one.
+_Avoid_: source, dataset
+
+**Pin**:
+The dev-waymark version a client repo says it runs.
+_Avoid_: ref, lock
+
 ## Keeping the repo consistent
 
 **Decision**:
