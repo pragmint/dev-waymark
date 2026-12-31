@@ -21,7 +21,7 @@ One build of a client's tables, never changed once written. Waymark reads the pu
 _Avoid_: source, dataset
 
 **Pin**:
-The dev-waymark version a client repo says it runs.
+The dev-waymark version a client repo says it runs. It covers all of dev-waymark's code in that client's pipeline, shared jobs and standard connectors included, but not the deployed Waymark app.
 _Avoid_: ref, lock
 
 ## Keeping the repo consistent
